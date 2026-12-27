@@ -1,0 +1,11 @@
+.env
+.venv/
+__pycache__/
+uploads/
+private/
+build/
+.dart_tool/
+
+.env
+private/
+uploads/
