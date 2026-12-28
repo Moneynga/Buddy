@@ -670,36 +670,41 @@ class _HomeState extends State<HomeScreen> with SingleTickerProviderStateMixin {
         bottomNavigationBar: Material(
           color: charcoal,
           child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(children: [
-                nav(0, Icons.home_outlined, 'Home'),
-                nav(1, Icons.search, 'Search'),
-                Expanded(
-                  child: Center(
-                    child: SizedBox(
-                      width: 52,
-                      height: 52,
-                      child: IconButton.filled(
-                        tooltip: 'Sell',
-                        iconSize: 26,
-                        style: IconButton.styleFrom(
-                          backgroundColor: yellow,
-                          foregroundColor: charcoal,
-                          shape: const CircleBorder(),
+            top: false,
+            child: SizedBox(
+              height: 68,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  nav(0, Icons.home_outlined, 'Home'),
+                  nav(1, Icons.search, 'Search'),
+                  Expanded(
+                    child: Center(
+                      heightFactor: 1,
+                      child: SizedBox(
+                        width: 52,
+                        height: 52,
+                        child: IconButton.filled(
+                          tooltip: 'Sell',
+                          iconSize: 26,
+                          style: IconButton.styleFrom(
+                            backgroundColor: yellow,
+                            foregroundColor: charcoal,
+                            shape: const CircleBorder(),
+                          ),
+                          icon: const Icon(Icons.add),
+                          onPressed: () async {
+                            await Navigator.push(context, MaterialPageRoute(builder: (_) => const SellScreen()));
+                            load();
+                          },
                         ),
-                        icon: const Icon(Icons.add),
-                        onPressed: () async {
-                          await Navigator.push(context, MaterialPageRoute(builder: (_) => const SellScreen()));
-                          load();
-                        },
                       ),
                     ),
                   ),
-                ),
-                nav(2, Icons.mail_outline, 'Messages'),
-                nav(3, Icons.sentiment_satisfied_alt, 'Profile'),
-              ]),
+                  nav(2, Icons.mail_outline, 'Messages'),
+                  nav(3, Icons.sentiment_satisfied_alt, 'Profile'),
+                ],
+              ),
             ),
           ),
         ),
