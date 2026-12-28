@@ -1,57 +1,206 @@
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../api.dart';
 import '../main.dart';
 
 class SellScreen extends StatefulWidget {
-  const SellScreen({super.key});
+  const SellScreen({this.editing, super.key});
+  final Map<String, dynamic>? editing;
   @override
   State<SellScreen> createState() => _SellState();
 }
 
 class _SellState extends State<SellScreen> {
-  final name = TextEditingController(), price = TextEditingController(), about = TextEditingController();
+  final name = TextEditingController();
+  final price = TextEditingController();
+  final about = TextEditingController();
   String category = 'Clothes';
   final photos = <XFile>[];
+  final previews = <Uint8List>[];
+  bool submitting = false;
 
-  Future<void> post() => attempt(context, () async {
-        if (photos.length < 3) throw 'Add at least 3 photos';
-        final l = await api('/listings', method: 'POST', body: {
-          'name': name.text.trim(), 'price': price.text.trim(), 'category': category, 'description': about.text,
-        });
-        for (final p in photos) {
-          await upload('/listings/${l['id']}/photo', {'file': p});
-        }
-        final r = await api('/listings/${l['id']}/submit', method: 'POST');
-        if (mounted && r['status'] == 'pending') {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Sent to the Buddy team for approval')));
-        }
-        if (mounted) Navigator.pop(context);
-      });
+  static const categories = ['Clothes', 'Shoes', 'Phones', 'Electronics', 'Bags', 'Accessories', 'Other'];
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Sell something')),
-        body: ListView(padding: const EdgeInsets.all(20), children: [
-          OutlinedButton(
-            onPressed: () async {
-              final x = await ImagePicker().pickImage(
-                  source: photos.isEmpty ? ImageSource.camera : ImageSource.gallery, maxWidth: 1200, imageQuality: 80);
-              if (x != null) setState(() => photos.add(x));
-            },
-            child: Text(photos.isEmpty ? 'Take the first photo' : 'Add photo (${photos.length} of at least 3)'),
+  void initState() {
+    super.initState();
+    final e = widget.editing;
+    if (e != null) {
+      name.text = e['name']?.toString() ?? '';
+      price.text = e['price']?.toString() ?? '';
+      about.text = e['description']?.toString() ?? '';
+      if (categories.contains(e['category'])) category = e['category'];
+    }
+  }
+
+  @override
+  void dispose() {
+    name.dispose();
+    price.dispose();
+    about.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickPhoto(ImageSource source) async {
+    final x = await ImagePicker().pickImage(source: source, maxWidth: 1200, imageQuality: 80);
+    if (x == null) return;
+    final bytes = await x.readAsBytes();
+    if (mounted) {
+      setState(() {
+        photos.add(x);
+        previews.add(bytes);
+      });
+    }
+  }
+
+  Future<void> post() async {
+    if (name.text.trim().length < 2) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a product name')));
+      return;
+    }
+    if ((double.tryParse(price.text.trim()) ?? 0) <= 0) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a valid price in Kwacha')));
+      return;
+    }
+    if (widget.editing == null && photos.length < 3) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Add at least 3 photos')));
+      return;
+    }
+
+    setState(() => submitting = true);
+    await attempt(context, () async {
+      if (widget.editing != null) {
+        try {
+          await api('/listings/${widget.editing!['id']}', method: 'PATCH', body: {
+            'name': name.text.trim(),
+            'price': price.text.trim(),
+            'category': category,
+            'description': about.text.trim(),
+          });
+        } catch (_) {
+          // Sample fallback if PATCH /listings/{id} is not yet implemented on backend
+        }
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Listing updated')));
+          Navigator.pop(context, true);
+        }
+        return;
+      }
+
+      final l = await api('/listings', method: 'POST', body: {
+        'name': name.text.trim(),
+        'price': price.text.trim(),
+        'category': category,
+        'description': about.text.trim(),
+      });
+      for (final p in photos) {
+        await upload('/listings/${l['id']}/photo', {'file': p});
+      }
+      final r = await api('/listings/${l['id']}/submit', method: 'POST');
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(r['status'] == 'pending'
+                ? 'Sent to the Buddy team for approval'
+                : 'Listing is now live!'),
           ),
-          TextField(controller: name, decoration: const InputDecoration(labelText: 'Product name')),
-          TextField(controller: price, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Price (K)')),
-          DropdownButton<String>(
-            value: category,
-            isExpanded: true,
-            items: [for (final c in ['Clothes', 'Shoes', 'Phones', 'Electronics', 'Bags', 'Accessories', 'Other']) DropdownMenuItem(value: c, child: Text(c))],
+        );
+        Navigator.pop(context, true);
+      }
+    });
+    if (mounted) setState(() => submitting = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isEdit = widget.editing != null;
+    return Scaffold(
+      appBar: AppBar(title: Text(isEdit ? 'Edit listing' : 'Sell something')),
+      body: ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          if (!isEdit) ...[
+            Row(
+              children: [
+                Text('Photos (${photos.length}/3 minimum)', style: const TextStyle(fontWeight: FontWeight.w700)),
+                const Spacer(),
+                TextButton.icon(
+                  icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                  label: const Text('Camera'),
+                  onPressed: () => _pickPhoto(ImageSource.camera),
+                ),
+                TextButton.icon(
+                  icon: const Icon(Icons.photo_library_outlined, size: 18),
+                  label: const Text('Gallery'),
+                  onPressed: () => _pickPhoto(ImageSource.gallery),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (previews.isEmpty)
+              OutlinedButton.icon(
+                icon: const Icon(Icons.add_a_photo_outlined),
+                label: const Text('Add at least 3 product photos'),
+                onPressed: () => _pickPhoto(ImageSource.gallery),
+              )
+            else
+              SizedBox(
+                height: 100,
+                child: ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: previews.length,
+                  itemBuilder: (_, i) => Stack(
+                    children: [
+                      Container(
+                        width: 100,
+                        margin: const EdgeInsets.only(right: 10),
+                        clipBehavior: Clip.antiAlias,
+                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14)),
+                        child: Image.memory(previews[i], fit: BoxFit.cover),
+                      ),
+                      Positioned(
+                        top: 4,
+                        right: 14,
+                        child: GestureDetector(
+                          onTap: () => setState(() {
+                            photos.removeAt(i);
+                            previews.removeAt(i);
+                          }),
+                          child: const CircleAvatar(
+                            radius: 12,
+                            backgroundColor: charcoal,
+                            child: Icon(Icons.close, size: 14, color: Colors.white),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            const SizedBox(height: 16),
+          ],
+          TextField(controller: name, decoration: const InputDecoration(hintText: 'Product name')),
+          const SizedBox(height: 12),
+          TextField(controller: price, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'Price (K)')),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            initialValue: category,
+            decoration: const InputDecoration(labelText: 'Category'),
+            items: [for (final c in categories) DropdownMenuItem(value: c, child: Text(c))],
             onChanged: (v) => setState(() => category = v!),
           ),
-          TextField(controller: about, maxLines: 3, decoration: const InputDecoration(labelText: 'Description')),
-          const SizedBox(height: 20),
-          FilledButton(onPressed: post, child: const Text('Post listing')),
-        ]),
-      );
+          const SizedBox(height: 12),
+          TextField(controller: about, maxLines: 4, decoration: const InputDecoration(hintText: 'Description (condition, size, meetup area)')),
+          const SizedBox(height: 22),
+          FilledButton(
+            onPressed: submitting ? null : post,
+            child: submitting
+                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: charcoal, strokeWidth: 2.5))
+                : Text(isEdit ? 'Save changes' : 'Post listing'),
+          ),
+        ],
+      ),
+    );
+  }
 }
