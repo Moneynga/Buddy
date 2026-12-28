@@ -27,7 +27,6 @@ class _AuthState extends State<AuthScreen> {
   bool submitting = false;
   bool gpsLoading = false;
   bool sendingCode = false;
-  String codeChannel = 'sms'; // 'sms' or 'email'
   int cooldown = 0;
   Timer? _timer;
   XFile? picture;
@@ -72,34 +71,22 @@ class _AuthState extends State<AuthScreen> {
     final phoneVal = phone.text.trim();
     final emailVal = email.text.trim();
 
-    if (codeChannel == 'sms' && !RegExp(r'^\+260\d{9}$').hasMatch(phoneVal)) {
-      setState(() => errorText = 'Enter a valid Zambian phone number (+260 followed by 9 digits), or switch to Email fallback.');
+    if (!RegExp(r'^\+260\d{9}$').hasMatch(phoneVal)) {
+      setState(() => errorText = 'Enter a valid phone number (+260 followed by 9 digits).');
       return;
     }
-    if (codeChannel == 'email' && !emailVal.contains('@')) {
-      setState(() => errorText = 'Enter a valid email address for the Email fallback code.');
+    if (!emailVal.contains('@')) {
+      setState(() => errorText = 'Enter a valid email address.');
       return;
     }
 
     setState(() => sendingCode = true);
     try {
-      if (codeChannel == 'sms') {
-        await api('/auth/code', method: 'POST', body: {'phone': phoneVal});
-        if (mounted) {
-          setState(() => codeBanner = '6-digit code sent via SMS to $phoneVal.');
-          _startCooldown();
-        }
-      } else {
-        // Email fallback: try backend if available, otherwise provide graceful sample fallback
-        try {
-          await api('/auth/code', method: 'POST', body: {'phone': phoneVal, 'email': emailVal, 'channel': 'email'});
-        } catch (_) {
-          // Backend currently only supports SMS /auth/code; surface Email fallback confirmation cleanly
-        }
-        if (mounted) {
-          setState(() => codeBanner = '6-digit fallback code sent to $emailVal.');
-          _startCooldown();
-        }
+      // Send verification code to both phone (SMS) and email
+      await api('/auth/code', method: 'POST', body: {'phone': phoneVal, 'email': emailVal});
+      if (mounted) {
+        setState(() => codeBanner = '6-digit code sent to your phone and email.');
+        _startCooldown();
       }
     } catch (e) {
       if (mounted) setState(() => errorText = '$e');
@@ -135,12 +122,6 @@ class _AuthState extends State<AuthScreen> {
         setState(() => errorText = 'Enter the 6-digit verification code.');
         return;
       }
-    } else {
-      // Login screen: require both email & phone when using 6-digit code fallback, or username + password
-      if (email.text.trim().isNotEmpty && !email.text.trim().contains('@')) {
-        setState(() => errorText = 'Enter a valid email address.');
-        return;
-      }
     }
 
     setState(() => submitting = true);
@@ -148,12 +129,14 @@ class _AuthState extends State<AuthScreen> {
       await saveSession(await api('/auth/${join ? 'register' : 'login'}', method: 'POST', body: {
         'username': u.text.trim(),
         'password': p.text,
-        'location': area.text.trim(),
-        'email': email.text.trim(),
-        'phone': phone.text.trim(),
-        'code': code.text.trim(),
-        'device': await deviceId(),
-        ...?gps,
+        if (join) ...{
+          'location': area.text.trim(),
+          'email': email.text.trim(),
+          'phone': phone.text.trim(),
+          'code': code.text.trim(),
+          'device': await deviceId(),
+          ...?gps,
+        },
       }));
       if (join && picture != null) {
         await attempt(context, () async {
@@ -180,64 +163,19 @@ class _AuthState extends State<AuthScreen> {
     int? maxLength,
   }) =>
       Padding(
-        padding: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.only(bottom: 10),
         child: TextField(
           controller: c,
           obscureText: secret,
           keyboardType: type,
           maxLength: maxLength,
-          decoration: InputDecoration(hintText: hint, suffixIcon: suffix, counterText: ''),
+          decoration: InputDecoration(
+            hintText: hint,
+            suffixIcon: suffix,
+            counterText: '',
+            contentPadding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+          ),
         ),
-      );
-
-  Widget _codeSection() => Column(
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              ChoiceChip(
-                label: const Text('SMS code'),
-                selected: codeChannel == 'sms',
-                selectedColor: yellow,
-                labelStyle: TextStyle(color: codeChannel == 'sms' ? charcoal : Colors.white, fontWeight: FontWeight.w700),
-                onSelected: (_) => setState(() => codeChannel = 'sms'),
-              ),
-              const SizedBox(width: 8),
-              ChoiceChip(
-                label: const Text('Email fallback'),
-                selected: codeChannel == 'email',
-                selectedColor: yellow,
-                labelStyle: TextStyle(color: codeChannel == 'email' ? charcoal : Colors.white, fontWeight: FontWeight.w700),
-                onSelected: (_) => setState(() => codeChannel = 'email'),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          TextButton(
-            onPressed: (sendingCode || cooldown > 0) ? null : _sendCode,
-            child: Text(
-              sendingCode
-                  ? 'Sending code...'
-                  : cooldown > 0
-                      ? 'Resend code in ${cooldown}s'
-                      : codeChannel == 'sms'
-                          ? 'Send code via SMS'
-                          : 'Send code via Email',
-            ),
-          ),
-          if (codeBanner != null)
-            Container(
-              width: double.infinity,
-              margin: const EdgeInsets.only(bottom: 12),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(
-                color: yellow.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Text(codeBanner!, textAlign: TextAlign.center, style: const TextStyle(color: yellow, fontSize: 12)),
-            ),
-          field(code, '6-digit code', type: TextInputType.number, maxLength: 6),
-        ],
       );
 
   @override
@@ -247,97 +185,152 @@ class _AuthState extends State<AuthScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 430),
               child: ListView(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
                 children: [
-                  const Center(child: Logo(86)),
-                  const SizedBox(height: 10),
-                  const Text('Buddy', textAlign: TextAlign.center, style: TextStyle(fontSize: 40, fontWeight: FontWeight.w800)),
+                  const Center(child: Logo(64)),
+                  const SizedBox(height: 6),
+                  const Text('Buddy', textAlign: TextAlign.center, style: TextStyle(fontSize: 34, fontWeight: FontWeight.w800)),
                   const Text(
                     'Meet the people behind the products.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white70, fontSize: 14),
+                    style: TextStyle(color: Colors.white70, fontSize: 13),
                   ),
-                  const SizedBox(height: 24),
+                  const SizedBox(height: 16),
                   field(u, join ? 'Choose a username' : 'Username'),
                   if (join) ...[
                     field(area, 'Your area, e.g. Matero, Lusaka'),
-                    TextButton.icon(
-                      icon: gpsLoading
-                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(color: yellow, strokeWidth: 2))
-                          : Icon(gps == null ? Icons.my_location : Icons.check_circle, size: 18),
-                      label: Text(gps == null ? 'Use my GPS location' : 'GPS location added'),
-                      onPressed: gpsLoading
-                          ? null
-                          : () async {
-                              setState(() => gpsLoading = true);
-                              await attempt(context, () async {
-                                final at = await locate();
-                                if (mounted) setState(() => gps = at);
-                              });
-                              if (mounted) setState(() => gpsLoading = false);
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextButton.icon(
+                            icon: gpsLoading
+                                ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(color: yellow, strokeWidth: 2))
+                                : Icon(gps == null ? Icons.my_location : Icons.check_circle, size: 17),
+                            label: Text(gps == null ? 'Use GPS' : 'GPS added', style: const TextStyle(fontSize: 13)),
+                            onPressed: gpsLoading
+                                ? null
+                                : () async {
+                                    setState(() => gpsLoading = true);
+                                    await attempt(context, () async {
+                                      final at = await locate();
+                                      if (mounted) setState(() => gps = at);
+                                    });
+                                    if (mounted) setState(() => gpsLoading = false);
+                                  },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44), padding: const EdgeInsets.symmetric(horizontal: 10)),
+                            icon: Icon(picture == null ? Icons.add_a_photo_outlined : Icons.check, size: 16),
+                            onPressed: () async {
+                              final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 600, imageQuality: 80);
+                              if (x != null && mounted) setState(() => picture = x);
                             },
+                            label: Text(
+                              picture == null ? 'Photo (optional)' : 'Photo added',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(fontSize: 13),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    const SizedBox(height: 4),
-                    OutlinedButton.icon(
-                      icon: Icon(picture == null ? Icons.add_a_photo_outlined : Icons.check, size: 18),
-                      onPressed: () async {
-                        final x = await ImagePicker().pickImage(source: ImageSource.gallery, maxWidth: 600, imageQuality: 80);
-                        if (x != null && mounted) setState(() => picture = x);
-                      },
-                      label: Text(picture?.name ?? 'Profile picture (optional)', overflow: TextOverflow.ellipsis),
-                    ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 10),
                   ],
                   field(
                     p,
                     join ? 'Password (8+ characters)' : 'Password',
                     secret: obscure,
                     suffix: IconButton(
-                      icon: Icon(obscure ? Icons.visibility_off : Icons.visibility, color: Colors.white60),
+                      icon: Icon(obscure ? Icons.visibility_off : Icons.visibility, color: Colors.white60, size: 20),
                       onPressed: () => setState(() => obscure = !obscure),
                     ),
                   ),
-                  field(email, 'Email address (for 6-digit code fallback)', type: TextInputType.emailAddress),
-                  field(phone, 'Phone number (+260...)', type: TextInputType.phone),
-                  _codeSection(),
+                  if (join) ...[
+                    field(email, 'Email address', type: TextInputType.emailAddress),
+                    field(phone, 'Phone number (+260...)', type: TextInputType.phone),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: code,
+                            keyboardType: TextInputType.number,
+                            maxLength: 6,
+                            decoration: const InputDecoration(
+                              hintText: '6-digit code',
+                              counterText: '',
+                              contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 13),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton(
+                          onPressed: (sendingCode || cooldown > 0) ? null : _sendCode,
+                          child: Text(
+                            sendingCode
+                                ? 'Sending...'
+                                : cooldown > 0
+                                    ? '${cooldown}s'
+                                    : 'Send code',
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (codeBanner != null)
+                      Container(
+                        width: double.infinity,
+                        margin: const EdgeInsets.only(top: 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        decoration: BoxDecoration(
+                          color: yellow.withValues(alpha: 0.14),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(codeBanner!, textAlign: TextAlign.center, style: const TextStyle(color: yellow, fontSize: 12)),
+                      ),
+                    const SizedBox(height: 10),
+                  ],
                   if (errorText != null)
                     Container(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
                       decoration: BoxDecoration(
                         color: Colors.redAccent.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      child: Text(errorText!, style: const TextStyle(color: Colors.redAccent, fontSize: 13)),
+                      child: Text(errorText!, style: const TextStyle(color: Colors.redAccent, fontSize: 12)),
                     ),
                   FilledButton(
+                    style: FilledButton.styleFrom(minimumSize: const Size(64, 48)),
                     onPressed: submitting ? null : submit,
                     child: submitting
-                        ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: charcoal, strokeWidth: 2.5))
+                        ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: charcoal, strokeWidth: 2.5))
                         : Text(join ? 'Create account' : 'Log in'),
                   ),
-                  if (!join) ...[
-                    const SizedBox(height: 6),
-                    TextButton(
-                      onPressed: () => open(context, const ForgotPasswordScreen()),
-                      child: const Text('Forgot password?'),
+                  if (!join)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton(
+                        onPressed: () => open(context, const ForgotPasswordScreen()),
+                        child: const Text('Forgot password?'),
+                      ),
                     ),
-                  ],
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   OutlinedButton(
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(64, 48)),
                     onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(content: Text('Google sign-in requires OAuth client ID configuration')),
                     ),
                     child: const Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        GoogleLogo(size: 20),
+                        GoogleLogo(size: 19),
                         SizedBox(width: 10),
                         Text('Continue with Google'),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 6),
                   TextButton(
                     onPressed: () => setState(() {
                       join = !join;
