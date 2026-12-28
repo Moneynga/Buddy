@@ -152,6 +152,91 @@ class Logo extends StatelessWidget {
   Widget build(BuildContext context) => CustomPaint(size: Size.square(size), painter: _LogoPainter());
 }
 
+/// Animated Buddy bag mascot with eyes that look left and right (matches HTML prototype).
+class BuddyMascot extends StatefulWidget {
+  const BuddyMascot({this.width = 200, this.filled = true, super.key});
+  final double width;
+  final bool filled;
+
+  @override
+  State<BuddyMascot> createState() => _BuddyMascotState();
+}
+
+class _BuddyMascotState extends State<BuddyMascot> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 5),
+  )..repeat();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _ctrl,
+        builder: (_, __) {
+          final t = _ctrl.value;
+          final dx = t < 0.3
+              ? (t / 0.3) * 7.0
+              : t < 0.6
+                  ? 7.0 - ((t - 0.3) / 0.3) * 14.0
+                  : -7.0 + ((t - 0.6) / 0.4) * 7.0;
+          return CustomPaint(
+            size: Size(widget.width, widget.width * 0.65),
+            painter: _MascotPainter(dx: dx, filled: widget.filled),
+          );
+        },
+      );
+}
+
+class _MascotPainter extends CustomPainter {
+  _MascotPainter({required this.dx, required this.filled});
+  final double dx;
+  final bool filled;
+
+  @override
+  void paint(Canvas c, Size s) {
+    c.scale(s.width / 200);
+    final stroke = Paint()
+      ..color = charcoal
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 9
+      ..strokeCap = StrokeCap.round;
+
+    final handle = Path()
+      ..moveTo(72, 34)
+      ..cubicTo(72, 4, 128, 4, 128, 34);
+    c.drawPath(handle, stroke);
+
+    if (filled) {
+      c.drawRRect(RRect.fromLTRBR(8, 30, 192, 130, const Radius.circular(46)), Paint()..color = yellow);
+    }
+
+    final brow = Paint()
+      ..color = charcoal
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 7
+      ..strokeCap = StrokeCap.round;
+    c.drawPath(Path()..moveTo(42, 50)..quadraticBezierTo(58, 38, 74, 50), brow);
+    c.drawPath(Path()..moveTo(126, 50)..quadraticBezierTo(142, 38, 158, 50), brow);
+
+    c.drawCircle(const Offset(62, 86), 32, Paint()..color = Colors.white);
+    c.drawCircle(const Offset(138, 86), 32, Paint()..color = Colors.white);
+
+    c.drawCircle(Offset(62 + dx, 88), 18, Paint()..color = charcoal);
+    c.drawCircle(Offset(138 + dx, 88), 18, Paint()..color = charcoal);
+
+    c.drawCircle(Offset(55 + dx, 80), 6, Paint()..color = Colors.white);
+    c.drawCircle(Offset(131 + dx, 80), 6, Paint()..color = Colors.white);
+  }
+
+  @override
+  bool shouldRepaint(_MascotPainter old) => old.dx != dx || old.filled != filled;
+}
+
 class _LogoPainter extends CustomPainter {
   @override
   void paint(Canvas c, Size s) {
@@ -257,7 +342,7 @@ class Rings extends CustomPainter {
   @override
   void paint(Canvas c, Size s) {
     final p = Paint()
-      ..color = charcoal.withValues(alpha: .14)
+      ..color = yellow.withValues(alpha: .22)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.6;
     for (final d in [.48, .75, 1.02]) {

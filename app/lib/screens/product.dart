@@ -3,6 +3,7 @@ import '../api.dart';
 import '../main.dart';
 import '../widgets.dart';
 import 'chat.dart';
+import 'clips.dart';
 import 'shop.dart';
 
 class ProductScreen extends StatefulWidget {
@@ -241,13 +242,25 @@ class _ProductState extends State<ProductScreen> {
                     ),
                     if (!isMine) ...[
                       const SizedBox(height: 18),
-                      FilledButton.icon(
-                        icon: const Icon(Icons.chat_bubble_outline),
-                        label: const Text('Message seller'),
-                        onPressed: () => open(
-                          context,
-                          ChatScreen(sellerId, sellerName, sharedProduct: l),
-                        ),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: FilledButton.icon(
+                              icon: const Icon(Icons.chat_bubble_outline),
+                              label: const Text('Message seller'),
+                              onPressed: () => open(
+                                context,
+                                ChatScreen(sellerId, sellerName, sharedProduct: l),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          OutlinedButton.icon(
+                            icon: const Icon(Icons.movie_creation_outlined, size: 18),
+                            label: const Text('Watch clip'),
+                            onPressed: () => open(context, ClipsScreen(initialListingId: l['id'] as int?)),
+                          ),
+                        ],
                       ),
                     ],
                   ],

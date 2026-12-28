@@ -4,6 +4,7 @@ import '../api.dart';
 import '../main.dart';
 import '../widgets.dart';
 import 'product.dart';
+import 'shop.dart';
 
 class ChatScreen extends StatefulWidget {
   const ChatScreen(this.id, this.name, {this.sharedProduct, super.key});
@@ -21,10 +22,10 @@ class _ChatState extends State<ChatScreen> {
   Timer? timer;
 
   static const quickReplies = [
-    'Is this still available?',
-    'Can we meet in town?',
-    'What is your best price?',
-    'I am on my way',
+    'Still available?',
+    'Best price?',
+    'Meet in town?',
+    'On my way',
   ];
 
   @override
@@ -54,7 +55,7 @@ class _ChatState extends State<ChatScreen> {
       if (mounted && loading) {
         setState(() {
           messages = [
-            {'mine': false, 'text': 'Hi! Let me know if you want to inspect the item.'},
+            {'mine': false, 'text': 'Hi! Thanks for reaching out. When would you like to inspect the item?'},
           ];
           loading = false;
         });
@@ -83,7 +84,29 @@ class _ChatState extends State<ChatScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(widget.name)),
+        backgroundColor: const Color(0xFF1B1C20),
+        appBar: AppBar(
+          backgroundColor: softDark,
+          titleSpacing: 0,
+          title: InkWell(
+            onTap: () => open(context, ShopScreen(widget.id)),
+            child: Row(
+              children: [
+                avatar(widget.id, widget.name, r: 17),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(widget.name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                      const Text('Tap to view shop', style: TextStyle(fontSize: 11, color: Colors.white60)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
         body: Center(
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 720),
@@ -91,20 +114,20 @@ class _ChatState extends State<ChatScreen> {
               children: [
                 if (widget.sharedProduct != null)
                   Container(
-                    margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                    margin: const EdgeInsets.fromLTRB(12, 10, 12, 4),
                     padding: const EdgeInsets.all(10),
                     decoration: BoxDecoration(
-                      color: softDark,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.white10),
+                      color: const Color(0xFF26272D),
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(color: Colors.white12),
                     ),
                     child: Row(
                       children: [
                         SizedBox(
-                          width: 44,
-                          height: 44,
+                          width: 46,
+                          height: 46,
                           child: ClipRRect(
-                            borderRadius: BorderRadius.circular(10),
+                            borderRadius: BorderRadius.circular(12),
                             child: ProductArtwork(
                               name: widget.sharedProduct!['name'] ?? '',
                               category: widget.sharedProduct!['category'],
@@ -119,13 +142,14 @@ class _ChatState extends State<ChatScreen> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(widget.sharedProduct!['name'] ?? '', style: const TextStyle(fontWeight: FontWeight.w700)),
-                              Text('K${widget.sharedProduct!['price']}', style: const TextStyle(color: yellow, fontWeight: FontWeight.w700)),
+                              Text('K${widget.sharedProduct!['price']}', style: const TextStyle(color: yellow, fontWeight: FontWeight.w800)),
                             ],
                           ),
                         ),
-                        TextButton(
+                        FilledButton(
+                          style: FilledButton.styleFrom(minimumSize: const Size(0, 36), padding: const EdgeInsets.symmetric(horizontal: 14)),
                           onPressed: () => send('', product: widget.sharedProduct),
-                          child: const Text('Share card'),
+                          child: const Text('Share card', style: TextStyle(fontSize: 12)),
                         ),
                       ],
                     ),
@@ -134,7 +158,7 @@ class _ChatState extends State<ChatScreen> {
                   child: loading
                       ? const BuddyLoadingState(message: 'Loading chat...')
                       : ListView.builder(
-                          padding: const EdgeInsets.all(12),
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                           itemCount: messages.length,
                           itemBuilder: (_, idx) {
                             final m = messages[idx];
@@ -146,11 +170,17 @@ class _ChatState extends State<ChatScreen> {
                                 margin: const EdgeInsets.only(bottom: 8),
                                 constraints: const BoxConstraints(maxWidth: 300),
                                 decoration: BoxDecoration(
-                                  color: mine ? yellow : softDark,
-                                  borderRadius: BorderRadius.circular(18),
+                                  color: mine ? yellow : const Color(0xFF2B2C34),
+                                  borderRadius: BorderRadius.only(
+                                    topLeft: const Radius.circular(20),
+                                    topRight: const Radius.circular(20),
+                                    bottomLeft: Radius.circular(mine ? 20 : 6),
+                                    bottomRight: Radius.circular(mine ? 6 : 20),
+                                  ),
+                                  boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 2))],
                                 ),
                                 child: InkWell(
-                                  borderRadius: BorderRadius.circular(18),
+                                  borderRadius: BorderRadius.circular(20),
                                   onTap: prod == null ? null : () => open(context, ProductScreen(prod)),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
@@ -188,41 +218,62 @@ class _ChatState extends State<ChatScreen> {
                           },
                         ),
                 ),
-                SizedBox(
-                  height: 40,
-                  child: ListView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    children: [
-                      for (final q in quickReplies)
-                        Padding(
-                          padding: const EdgeInsets.only(right: 8),
-                          child: ActionChip(
-                            label: Text(q, style: const TextStyle(fontSize: 12)),
-                            onPressed: () => send(q),
+                Container(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                  decoration: const BoxDecoration(
+                    color: softDark,
+                    border: Border(top: BorderSide(color: Colors.white10)),
+                  ),
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        SizedBox(
+                          height: 36,
+                          child: ListView(
+                            scrollDirection: Axis.horizontal,
+                            children: [
+                              for (final q in quickReplies)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 8),
+                                  child: ActionChip(
+                                    backgroundColor: const Color(0xFF2B2C34),
+                                    side: BorderSide.none,
+                                    label: Text(q, style: const TextStyle(fontSize: 12)),
+                                    onPressed: () => send(q),
+                                  ),
+                                ),
+                            ],
                           ),
                         ),
-                    ],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
-                          controller: text,
-                          decoration: const InputDecoration(hintText: 'Message or offer...'),
-                          onSubmitted: (v) => send(v),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: TextField(
+                                controller: text,
+                                decoration: const InputDecoration(
+                                  hintText: 'Message or offer...',
+                                  fillColor: Color(0xFF2B2C34),
+                                  contentPadding: EdgeInsets.symmetric(horizontal: 18, vertical: 12),
+                                ),
+                                onSubmitted: (v) => send(v),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            FilledButton(
+                              style: FilledButton.styleFrom(
+                                minimumSize: const Size(64, 46),
+                                padding: const EdgeInsets.symmetric(horizontal: 18),
+                              ),
+                              onPressed: () => send(text.text),
+                              child: const Text('Send'),
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton.filled(
-                        style: IconButton.styleFrom(backgroundColor: yellow, foregroundColor: charcoal),
-                        icon: const Icon(Icons.send),
-                        onPressed: () => send(text.text),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ],

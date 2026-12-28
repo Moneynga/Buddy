@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math';
 import 'package:flutter/material.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../api.dart';
@@ -7,6 +8,7 @@ import '../main.dart';
 import '../sample_data.dart';
 import '../widgets.dart';
 import 'account.dart';
+import 'clips.dart';
 import 'inbox.dart';
 import 'product.dart';
 import 'sell.dart';
@@ -18,7 +20,7 @@ class HomeScreen extends StatefulWidget {
   State<HomeScreen> createState() => _HomeState();
 }
 
-class _HomeState extends State<HomeScreen> {
+class _HomeState extends State<HomeScreen> with SingleTickerProviderStateMixin {
   List<Map<String, dynamic>> items = [];
   List<Map<String, dynamic>> shops = [];
   String q = '';
@@ -31,6 +33,10 @@ class _HomeState extends State<HomeScreen> {
   String? error;
   final drag = <int, Offset>{};
   WebSocketChannel? ws;
+  late final AnimationController _bobCtrl = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 4),
+  )..repeat();
 
   static const categories = ['All', 'Shoes', 'Phones', 'Clothes', 'Bags', 'Electronics', 'Accessories', 'Other'];
 
@@ -54,6 +60,7 @@ class _HomeState extends State<HomeScreen> {
 
   @override
   void dispose() {
+    _bobCtrl.dispose();
     ws?.sink.close();
     super.dispose();
   }
@@ -142,11 +149,11 @@ class _HomeState extends State<HomeScreen> {
       items.where((i) => category == 'All' || i['category'] == category).toList();
 
   Widget search() => Padding(
-        padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
+        padding: const EdgeInsets.fromLTRB(14, 4, 14, 8),
         child: TextFormField(
           initialValue: q,
           decoration: InputDecoration(
-            hintText: 'Search products, categories, or shops...',
+            hintText: 'Search products or shops...',
             prefixIcon: const Icon(Icons.search, color: Colors.white60),
             suffixIcon: q.isNotEmpty
                 ? IconButton(
@@ -166,7 +173,7 @@ class _HomeState extends State<HomeScreen> {
       );
 
   Widget categoryStrip() => SizedBox(
-        height: 38,
+        height: 36,
         child: ListView(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -183,7 +190,7 @@ class _HomeState extends State<HomeScreen> {
                   labelStyle: TextStyle(
                     color: c == category ? charcoal : Colors.white70,
                     fontWeight: FontWeight.w700,
-                    fontSize: 13,
+                    fontSize: 12,
                   ),
                   onSelected: (_) => setState(() {
                     category = c;
@@ -219,7 +226,7 @@ class _HomeState extends State<HomeScreen> {
         if (visible.isEmpty) {
           return BuddyEmptyState(
             icon: Icons.search_off,
-            title: 'Nothing nearby yet',
+            title: 'Nobody has it yet',
             subtitle: 'Try another category or ask Buddy to notify you when it is posted.',
             action: notifyButton(),
           );
@@ -227,14 +234,14 @@ class _HomeState extends State<HomeScreen> {
         final hero = visible[pick % visible.length];
         final sellers = {for (final i in visible.reversed) i['seller_id']: i}.values.toList().reversed.take(6).toList();
         const spots = [
-          Offset(.18, .16),
-          Offset(.80, .14),
+          Offset(.20, .15),
+          Offset(.79, .14),
           Offset(.85, .50),
-          Offset(.78, .84),
+          Offset(.77, .84),
           Offset(.22, .85),
           Offset(.15, .50),
         ];
-        final size = (box.maxWidth * .44).clamp(155.0, 215.0);
+        final size = (box.maxWidth * .44).clamp(155.0, 200.0);
         return Stack(children: [
           Positioned.fill(child: CustomPaint(painter: Rings())),
           Center(
@@ -248,7 +255,7 @@ class _HomeState extends State<HomeScreen> {
                   shape: BoxShape.circle,
                   color: charcoal,
                   border: Border.all(color: Colors.white, width: 6),
-                  boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 30, offset: Offset(0, 14))],
+                  boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 32, offset: Offset(0, 14))],
                 ),
                 child: Stack(
                   fit: StackFit.expand,
@@ -316,39 +323,46 @@ class _HomeState extends State<HomeScreen> {
       left: at.dx - 60,
       top: at.dy - 45,
       width: 120,
-      child: GestureDetector(
-        onTap: () => open(context, ShopScreen(s['seller_id'])),
-        onPanUpdate: (d) => setState(() => drag[k] = (drag[k] ?? Offset.zero) + d.delta),
-        onPanEnd: (_) => setState(() => drag.remove(k)),
-        child: Column(children: [
-          avatar(s['seller_id'], s['seller'], picture: s['picture'], r: 28),
-          const SizedBox(height: 4),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 2))],
-            ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Flexible(
-                child: Text(
-                  '${s['seller'].toString().split(RegExp(r'[._]'))[0]} K${s['price']}',
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: charcoal, fontSize: 11, fontWeight: FontWeight.w800),
-                ),
-              ),
-              if (s['verified'] == true) const Padding(padding: EdgeInsets.only(left: 2), child: Icon(Icons.verified, size: 13, color: Colors.blue)),
-            ]),
-          ),
-          if (s['km'] != null)
+      child: AnimatedBuilder(
+        animation: _bobCtrl,
+        builder: (_, child) {
+          final dy = drag.containsKey(k) ? 0.0 : sin((_bobCtrl.value + k * 0.17) * 2 * pi) * 7.0;
+          return Transform.translate(offset: Offset(0, dy), child: child);
+        },
+        child: GestureDetector(
+          onTap: () => open(context, ShopScreen(s['seller_id'])),
+          onPanUpdate: (d) => setState(() => drag[k] = (drag[k] ?? Offset.zero) + d.delta),
+          onPanEnd: (_) => setState(() => drag.remove(k)),
+          child: Column(children: [
+            avatar(s['seller_id'], s['seller'], picture: s['picture'], r: 28),
+            const SizedBox(height: 2),
             Container(
-              margin: const EdgeInsets.only(top: 3),
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-              decoration: BoxDecoration(color: charcoal.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(10)),
-              child: Text('${s['km']} km', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600)),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(20),
+                boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 8, offset: Offset(0, 3))],
+              ),
+              child: Row(mainAxisSize: MainAxisSize.min, children: [
+                Flexible(
+                  child: Text(
+                    '${s['seller'].toString().split(RegExp(r'[._]'))[0]} K${s['price']}',
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: charcoal, fontSize: 11, fontWeight: FontWeight.w800),
+                  ),
+                ),
+                if (s['verified'] == true) const Padding(padding: EdgeInsets.only(left: 2), child: Icon(Icons.verified, size: 13, color: Colors.blue)),
+              ]),
             ),
-        ]),
+            if (s['km'] != null)
+              Container(
+                margin: const EdgeInsets.only(top: 2),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                decoration: BoxDecoration(color: charcoal.withValues(alpha: 0.9), borderRadius: BorderRadius.circular(10)),
+                child: Text('${s['km']} km', style: const TextStyle(color: Colors.white70, fontSize: 10, fontWeight: FontWeight.w600)),
+              ),
+          ]),
+        ),
       ),
     );
   }
@@ -435,26 +449,33 @@ class _HomeState extends State<HomeScreen> {
       Padding(
         padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
         child: Row(children: [
-          const Logo(40),
+          const Logo(38),
           const SizedBox(width: 10),
           const Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text('Buddy', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-                Text('Nearby verified sellers', style: TextStyle(fontSize: 11, color: Colors.white60)),
-              ],
-            ),
+            child: Text('Buddy', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
           ),
           IconButton(
+            tooltip: 'Clips',
+            style: IconButton.styleFrom(backgroundColor: softDark),
+            icon: const Icon(Icons.movie_creation_outlined, color: Colors.white, size: 20),
+            onPressed: () => open(context, ClipsScreen(items: items)),
+          ),
+          const SizedBox(width: 6),
+          IconButton(
             tooltip: 'Notifications',
-            icon: Badge(isLabelVisible: unread > 0, label: Text('$unread'), child: const Icon(Icons.notifications_outlined)),
+            style: IconButton.styleFrom(backgroundColor: softDark),
+            icon: Badge(
+              isLabelVisible: unread > 0,
+              backgroundColor: Colors.redAccent,
+              label: Text('$unread'),
+              child: const Icon(Icons.notifications_outlined, color: yellow, size: 20),
+            ),
             onPressed: () async {
               await Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()));
               count();
             },
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 8),
           if (user != null)
             InkWell(
               onTap: () => setState(() => tab = 3),
@@ -473,12 +494,9 @@ class _HomeState extends State<HomeScreen> {
                 margin: const EdgeInsets.symmetric(horizontal: 14),
                 clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
-                  gradient: const RadialGradient(
-                    colors: [Color(0xFFFFE44D), yellow, Color(0xFFF2C200)],
-                    radius: 0.9,
-                  ),
-                  borderRadius: BorderRadius.circular(32),
-                  boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 20, offset: Offset(0, 8))],
+                  color: const Color(0xFF1B1B1E),
+                  borderRadius: BorderRadius.circular(34),
+                  border: Border.all(color: Colors.white10),
                 ),
                 child: stage(visible),
               ),
@@ -488,11 +506,23 @@ class _HomeState extends State<HomeScreen> {
         ),
       ),
       Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: TextButton.icon(
-          onPressed: visible.isEmpty ? null : () => setState(() => pick++),
-          icon: const Icon(Icons.touch_app_outlined, size: 18),
-          label: const Text('Tap center item to inspect • Next item'),
+        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 14),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            const Text('Tap a face to visit their shop', style: TextStyle(color: Colors.white60, fontSize: 13)),
+            const SizedBox(width: 10),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: softDark,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(0, 38),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+              ),
+              onPressed: visible.isEmpty ? null : () => setState(() => pick++),
+              child: const Text('Next item', style: TextStyle(fontSize: 13)),
+            ),
+          ],
         ),
       ),
     ]);
@@ -648,15 +678,15 @@ class _HomeState extends State<HomeScreen> {
                 Expanded(
                   child: Center(
                     child: SizedBox(
-                      width: 60,
-                      height: 44,
+                      width: 52,
+                      height: 52,
                       child: IconButton.filled(
                         tooltip: 'Sell',
                         iconSize: 26,
                         style: IconButton.styleFrom(
                           backgroundColor: yellow,
                           foregroundColor: charcoal,
-                          shape: const StadiumBorder(),
+                          shape: const CircleBorder(),
                         ),
                         icon: const Icon(Icons.add),
                         onPressed: () async {

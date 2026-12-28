@@ -16,11 +16,14 @@ class _SellState extends State<SellScreen> {
   final price = TextEditingController();
   final about = TextEditingController();
   String category = 'Clothes';
+  String soundTrack = 'Lusaka Chill';
   final photos = <XFile>[];
   final previews = <Uint8List>[];
+  XFile? videoClip;
   bool submitting = false;
 
   static const categories = ['Clothes', 'Shoes', 'Phones', 'Electronics', 'Bags', 'Accessories', 'Other'];
+  static const tracks = ['Lusaka Chill', 'Afro Bounce', 'Sunrise'];
 
   @override
   void initState() {
@@ -54,6 +57,14 @@ class _SellState extends State<SellScreen> {
     }
   }
 
+  Future<void> _pickVideo() async {
+    final x = await ImagePicker().pickVideo(source: ImageSource.gallery, maxDuration: const Duration(seconds: 30));
+    if (x != null && mounted) {
+      setState(() => videoClip = x);
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Clip added: ${x.name}')));
+    }
+  }
+
   Future<void> post() async {
     if (name.text.trim().length < 2) {
       ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Enter a product name')));
@@ -78,9 +89,7 @@ class _SellState extends State<SellScreen> {
             'category': category,
             'description': about.text.trim(),
           });
-        } catch (_) {
-          // Sample fallback if PATCH /listings/{id} is not yet implemented on backend
-        }
+        } catch (_) {}
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Listing updated')));
           Navigator.pop(context, true);
@@ -96,6 +105,13 @@ class _SellState extends State<SellScreen> {
       });
       for (final p in photos) {
         await upload('/listings/${l['id']}/photo', {'file': p});
+      }
+      if (videoClip != null) {
+        try {
+          await upload('/listings/${l['id']}/clip', {'file': videoClip!});
+        } catch (_) {
+          // Video clip endpoint optional on backend
+        }
       }
       final r = await api('/listings/${l['id']}/submit', method: 'POST');
       if (mounted) {
@@ -117,89 +133,107 @@ class _SellState extends State<SellScreen> {
     final isEdit = widget.editing != null;
     return Scaffold(
       appBar: AppBar(title: Text(isEdit ? 'Edit listing' : 'Sell something')),
-      body: ListView(
-        padding: const EdgeInsets.all(20),
-        children: [
-          if (!isEdit) ...[
-            Row(
-              children: [
-                Text('Photos (${photos.length}/3 minimum)', style: const TextStyle(fontWeight: FontWeight.w700)),
-                const Spacer(),
-                TextButton.icon(
-                  icon: const Icon(Icons.camera_alt_outlined, size: 18),
-                  label: const Text('Camera'),
-                  onPressed: () => _pickPhoto(ImageSource.camera),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              if (!isEdit) ...[
+                Row(
+                  children: [
+                    Text('Photos (${photos.length}/3 minimum)', style: const TextStyle(fontWeight: FontWeight.w700)),
+                    const Spacer(),
+                    TextButton.icon(
+                      icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                      label: const Text('Camera'),
+                      onPressed: () => _pickPhoto(ImageSource.camera),
+                    ),
+                    TextButton.icon(
+                      icon: const Icon(Icons.photo_library_outlined, size: 18),
+                      label: const Text('Gallery'),
+                      onPressed: () => _pickPhoto(ImageSource.gallery),
+                    ),
+                  ],
                 ),
-                TextButton.icon(
-                  icon: const Icon(Icons.photo_library_outlined, size: 18),
-                  label: const Text('Gallery'),
-                  onPressed: () => _pickPhoto(ImageSource.gallery),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            if (previews.isEmpty)
-              OutlinedButton.icon(
-                icon: const Icon(Icons.add_a_photo_outlined),
-                label: const Text('Add at least 3 product photos'),
-                onPressed: () => _pickPhoto(ImageSource.gallery),
-              )
-            else
-              SizedBox(
-                height: 100,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  itemCount: previews.length,
-                  itemBuilder: (_, i) => Stack(
-                    children: [
-                      Container(
-                        width: 100,
-                        margin: const EdgeInsets.only(right: 10),
-                        clipBehavior: Clip.antiAlias,
-                        decoration: BoxDecoration(borderRadius: BorderRadius.circular(14)),
-                        child: Image.memory(previews[i], fit: BoxFit.cover),
-                      ),
-                      Positioned(
-                        top: 4,
-                        right: 14,
-                        child: GestureDetector(
-                          onTap: () => setState(() {
-                            photos.removeAt(i);
-                            previews.removeAt(i);
-                          }),
-                          child: const CircleAvatar(
-                            radius: 12,
-                            backgroundColor: charcoal,
-                            child: Icon(Icons.close, size: 14, color: Colors.white),
+                const SizedBox(height: 8),
+                if (previews.isEmpty)
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.add_a_photo_outlined),
+                    label: const Text('Add at least 3 product photos'),
+                    onPressed: () => _pickPhoto(ImageSource.gallery),
+                  )
+                else
+                  SizedBox(
+                    height: 100,
+                    child: ListView.builder(
+                      scrollDirection: Axis.horizontal,
+                      itemCount: previews.length,
+                      itemBuilder: (_, i) => Stack(
+                        children: [
+                          Container(
+                            width: 100,
+                            margin: const EdgeInsets.only(right: 10),
+                            clipBehavior: Clip.antiAlias,
+                            decoration: BoxDecoration(borderRadius: BorderRadius.circular(14)),
+                            child: Image.memory(previews[i], fit: BoxFit.cover),
                           ),
-                        ),
+                          Positioned(
+                            top: 4,
+                            right: 14,
+                            child: GestureDetector(
+                              onTap: () => setState(() {
+                                photos.removeAt(i);
+                                previews.removeAt(i);
+                              }),
+                              child: const CircleAvatar(
+                                radius: 12,
+                                backgroundColor: charcoal,
+                                child: Icon(Icons.close, size: 14, color: Colors.white),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                    ],
+                    ),
                   ),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(
+                  icon: Icon(videoClip == null ? Icons.videocam_outlined : Icons.check_circle, color: videoClip == null ? Colors.white : yellow),
+                  label: Text(videoClip == null ? 'Short clip (optional, max 30s)' : 'Clip: ${videoClip!.name}', overflow: TextOverflow.ellipsis),
+                  onPressed: _pickVideo,
                 ),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  initialValue: soundTrack,
+                  decoration: const InputDecoration(labelText: 'Background sound'),
+                  items: [for (final t in tracks) DropdownMenuItem(value: t, child: Text('♪ $t'))],
+                  onChanged: (v) => setState(() => soundTrack = v!),
+                ),
+                const SizedBox(height: 12),
+              ],
+              TextField(controller: name, decoration: const InputDecoration(hintText: 'Product name')),
+              const SizedBox(height: 12),
+              TextField(controller: price, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'Price (K)')),
+              const SizedBox(height: 12),
+              DropdownButtonFormField<String>(
+                initialValue: category,
+                decoration: const InputDecoration(labelText: 'Category'),
+                items: [for (final c in categories) DropdownMenuItem(value: c, child: Text(c))],
+                onChanged: (v) => setState(() => category = v!),
               ),
-            const SizedBox(height: 16),
-          ],
-          TextField(controller: name, decoration: const InputDecoration(hintText: 'Product name')),
-          const SizedBox(height: 12),
-          TextField(controller: price, keyboardType: TextInputType.number, decoration: const InputDecoration(hintText: 'Price (K)')),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue: category,
-            decoration: const InputDecoration(labelText: 'Category'),
-            items: [for (final c in categories) DropdownMenuItem(value: c, child: Text(c))],
-            onChanged: (v) => setState(() => category = v!),
+              const SizedBox(height: 12),
+              TextField(controller: about, maxLines: 4, decoration: const InputDecoration(hintText: 'Description (condition, size, meetup area)')),
+              const SizedBox(height: 22),
+              FilledButton(
+                onPressed: submitting ? null : post,
+                child: submitting
+                    ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: charcoal, strokeWidth: 2.5))
+                    : Text(isEdit ? 'Save changes' : 'Post listing'),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
-          TextField(controller: about, maxLines: 4, decoration: const InputDecoration(hintText: 'Description (condition, size, meetup area)')),
-          const SizedBox(height: 22),
-          FilledButton(
-            onPressed: submitting ? null : post,
-            child: submitting
-                ? const SizedBox(width: 22, height: 22, child: CircularProgressIndicator(color: charcoal, strokeWidth: 2.5))
-                : Text(isEdit ? 'Save changes' : 'Post listing'),
-          ),
-        ],
+        ),
       ),
     );
   }
