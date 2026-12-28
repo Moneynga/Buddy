@@ -14,22 +14,135 @@ const tints = [
 
 Widget avatar(int id, String name, {String? picture, double r = 32}) {
   final safeName = name.isEmpty ? 'B' : name;
-  return CircleAvatar(
-    radius: r + 3,
-    backgroundColor: Colors.white,
+  return Container(
+    decoration: const BoxDecoration(
+      shape: BoxShape.circle,
+      boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 8, offset: Offset(0, 3))],
+    ),
     child: CircleAvatar(
-      radius: r,
-      backgroundColor: tints[id.abs() % tints.length],
-      foregroundColor: charcoal,
-      backgroundImage: picture == null ? null : NetworkImage('$base$picture'),
-      child: picture == null
-          ? Text(
-              safeName.substring(0, min(2, safeName.length)).toUpperCase(),
-              style: TextStyle(fontWeight: FontWeight.w800, fontSize: r * 0.65),
-            )
-          : null,
+      radius: r + 3,
+      backgroundColor: Colors.white,
+      child: CircleAvatar(
+        radius: r,
+        backgroundColor: tints[id.abs() % tints.length],
+        foregroundColor: charcoal,
+        backgroundImage: picture == null ? null : NetworkImage('$base$picture'),
+        child: picture == null
+            ? Text(
+                safeName.substring(0, min(2, safeName.length)).toUpperCase(),
+                style: TextStyle(fontWeight: FontWeight.w800, fontSize: r * 0.62),
+              )
+            : null,
+      ),
     ),
   );
+}
+
+IconData categoryIcon(String? category) => switch ((category ?? '').toLowerCase()) {
+      'shoes' => Icons.directions_run_rounded,
+      'phones' => Icons.smartphone_rounded,
+      'electronics' => Icons.headphones_rounded,
+      'clothes' => Icons.checkroom_rounded,
+      'bags' => Icons.work_outline_rounded,
+      'accessories' => Icons.watch_rounded,
+      _ => Icons.shopping_bag_rounded,
+    };
+
+List<Color> categoryGradient(String? category) => switch ((category ?? '').toLowerCase()) {
+      'shoes' => const [Color(0xFF2B2D42), Color(0xFF4A4E69)],
+      'phones' => const [Color(0xFF1B263B), Color(0xFF415A77)],
+      'electronics' => const [Color(0xFF240046), Color(0xFF5A189A)],
+      'clothes' => const [Color(0xFF3D2B1F), Color(0xFF6F4E37)],
+      'bags' => const [Color(0xFF1D3557), Color(0xFF457B9D)],
+      'accessories' => const [Color(0xFF2D3A3A), Color(0xFF4A6B6B)],
+      _ => const [Color(0xFF232327), Color(0xFF3A3A42)],
+    };
+
+/// Rich product visual: loads network photo when available, or renders a
+/// designed category-themed gradient card with subtle pattern & icon.
+class ProductArtwork extends StatelessWidget {
+  const ProductArtwork({
+    required this.name,
+    required this.category,
+    this.photoUrl,
+    this.subtitle,
+    this.iconSize = 44,
+    super.key,
+  });
+
+  final String name;
+  final String? category;
+  final String? photoUrl;
+  final String? subtitle;
+  final double iconSize;
+
+  @override
+  Widget build(BuildContext context) {
+    if (photoUrl != null && photoUrl!.isNotEmpty) {
+      return Image.network(
+        '$base$photoUrl',
+        width: double.infinity,
+        height: double.infinity,
+        fit: BoxFit.cover,
+        errorBuilder: (_, __, ___) => _styledPlaceholder(),
+      );
+    }
+    return _styledPlaceholder();
+  }
+
+  Widget _styledPlaceholder() {
+    final colors = categoryGradient(category);
+    final icon = categoryIcon(category);
+    return Container(
+      width: double.infinity,
+      height: double.infinity,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: colors,
+        ),
+      ),
+      child: Stack(
+        children: [
+          Positioned(
+            right: -16,
+            bottom: -16,
+            child: Icon(icon, size: iconSize * 2.3, color: Colors.white.withValues(alpha: 0.06)),
+          ),
+          Center(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: yellow.withValues(alpha: 0.16),
+                      shape: BoxShape.circle,
+                      border: Border.all(color: yellow.withValues(alpha: 0.35)),
+                    ),
+                    child: Icon(icon, size: iconSize * 0.72, color: yellow),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 class Logo extends StatelessWidget {
@@ -81,7 +194,6 @@ class _GoogleLogoPainter extends CustomPainter {
     canvas.save();
     canvas.scale(s, s);
 
-    // Blue right bar & arc
     final bluePaint = Paint()..color = const Color(0xFF4285F4);
     final bluePath = Path()
       ..moveTo(23.745, 12.27)
@@ -96,7 +208,6 @@ class _GoogleLogoPainter extends CustomPainter {
       ..close();
     canvas.drawPath(bluePath, bluePaint);
 
-    // Green bottom arc
     final greenPaint = Paint()..color = const Color(0xFF34A853);
     final greenPath = Path()
       ..moveTo(12.24, 24.0)
@@ -110,7 +221,6 @@ class _GoogleLogoPainter extends CustomPainter {
       ..close();
     canvas.drawPath(greenPath, greenPaint);
 
-    // Yellow left arc
     final yellowPaint = Paint()..color = const Color(0xFFFBBC05);
     final yellowPath = Path()
       ..moveTo(5.5, 14.29)
@@ -124,7 +234,6 @@ class _GoogleLogoPainter extends CustomPainter {
       ..close();
     canvas.drawPath(yellowPath, yellowPaint);
 
-    // Red top arc
     final redPaint = Paint()..color = const Color(0xFFEA4335);
     final redPath = Path()
       ..moveTo(12.24, 4.75)
@@ -148,13 +257,13 @@ class Rings extends CustomPainter {
   @override
   void paint(Canvas c, Size s) {
     final p = Paint()
-      ..color = charcoal.withValues(alpha: .12)
+      ..color = charcoal.withValues(alpha: .14)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5;
-    for (final d in [.75, 1.02]) {
-      final box = Rect.fromCircle(center: s.center(Offset.zero), radius: s.width * d / 2);
-      for (var a = 0.0; a < 2 * pi; a += .08) {
-        c.drawArc(box, a, .045, false, p);
+      ..strokeWidth = 1.6;
+    for (final d in [.48, .75, 1.02]) {
+      final box = Rect.fromCircle(center: s.center(Offset.zero), radius: min(s.width, s.height) * d / 2);
+      for (var a = 0.0; a < 2 * pi; a += .09) {
+        c.drawArc(box, a, .048, false, p);
       }
     }
   }
@@ -209,7 +318,7 @@ class BuddyEmptyState extends StatelessWidget {
             children: [
               Container(
                 padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(color: softDark, shape: BoxShape.circle),
+                decoration: const BoxDecoration(color: softDark, shape: BoxShape.circle),
                 child: Icon(icon, size: 34, color: yellow),
               ),
               const SizedBox(height: 14),

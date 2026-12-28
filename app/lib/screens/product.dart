@@ -51,7 +51,6 @@ class _ProductState extends State<ProductScreen> {
         if (fetched.isNotEmpty) setState(() => _photos = fetched);
       }
     } catch (_) {
-      // Backend /listings/{id} detail endpoint not yet implemented; keep passed listing data
     } finally {
       if (mounted) setState(() => _loadingDetails = false);
     }
@@ -70,6 +69,7 @@ class _ProductState extends State<ProductScreen> {
     final sellerName = (l['seller'] ?? 'Seller').toString();
     final isMine = user != null && sellerId == user!['id'];
     final galleryCount = _photos.isEmpty ? 3 : _photos.length;
+    final labels = ['Front view', 'Detail view', 'Condition view'];
 
     return Scaffold(
       appBar: AppBar(
@@ -83,195 +83,178 @@ class _ProductState extends State<ProductScreen> {
             ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.only(bottom: 28),
-        children: [
-          SizedBox(
-            height: 300,
-            child: Stack(
-              children: [
-                PageView.builder(
-                  controller: _pages,
-                  itemCount: galleryCount,
-                  onPageChanged: (i) => setState(() => _pageIndex = i),
-                  itemBuilder: (_, i) {
-                    if (_photos.isNotEmpty) {
-                      return Image.network(
-                        '$base${_photos[i]}',
-                        fit: BoxFit.cover,
-                        width: double.infinity,
-                        errorBuilder: (_, __, ___) => _placeholderSlide(i, l),
-                      );
-                    }
-                    return _placeholderSlide(i, l);
-                  },
-                ),
-                Positioned(
-                  bottom: 12,
-                  left: 0,
-                  right: 0,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: List.generate(
-                      galleryCount,
-                      (i) => Container(
-                        margin: const EdgeInsets.symmetric(horizontal: 4),
-                        width: _pageIndex == i ? 20 : 8,
-                        height: 8,
-                        decoration: BoxDecoration(
-                          color: _pageIndex == i ? yellow : Colors.white54,
-                          borderRadius: BorderRadius.circular(10),
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 760),
+          child: ListView(
+            padding: const EdgeInsets.only(bottom: 28),
+            children: [
+              SizedBox(
+                height: 310,
+                child: Stack(
+                  children: [
+                    PageView.builder(
+                      controller: _pages,
+                      itemCount: galleryCount,
+                      onPageChanged: (i) => setState(() => _pageIndex = i),
+                      itemBuilder: (_, i) => ProductArtwork(
+                        name: l['name']?.toString() ?? 'Item',
+                        category: l['category']?.toString(),
+                        photoUrl: _photos.isNotEmpty ? _photos[i] : null,
+                        subtitle: '${l['name']} • ${labels[i % labels.length]}',
+                        iconSize: 56,
+                      ),
+                    ),
+                    Positioned(
+                      bottom: 12,
+                      left: 0,
+                      right: 0,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: List.generate(
+                          galleryCount,
+                          (i) => Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 4),
+                            width: _pageIndex == i ? 22 : 8,
+                            height: 8,
+                            decoration: BoxDecoration(
+                              color: _pageIndex == i ? yellow : Colors.white54,
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                    if (l['boosted'] == true)
+                      Positioned(
+                        top: 12,
+                        left: 14,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                          decoration: BoxDecoration(color: yellow, borderRadius: BorderRadius.circular(20)),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.bolt, size: 16, color: charcoal),
+                              SizedBox(width: 4),
+                              Text('Boosted', style: TextStyle(color: charcoal, fontWeight: FontWeight.w800, fontSize: 12)),
+                            ],
+                          ),
+                        ),
+                      ),
+                    if (_loadingDetails)
+                      const Positioned(
+                        top: 12,
+                        right: 14,
+                        child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: yellow, strokeWidth: 2)),
+                      ),
+                  ],
                 ),
-                if (l['boosted'] == true)
-                  Positioned(
-                    top: 12,
-                    left: 14,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(color: yellow, borderRadius: BorderRadius.circular(20)),
+              ),
+              Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            l['name']?.toString() ?? 'Item',
+                            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: yellow.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          child: Text(
+                            'K${l['price']}',
+                            style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: yellow),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        Chip(label: Text(l['category']?.toString() ?? 'Other')),
+                        if (l['area'] != null) Chip(avatar: const Icon(Icons.place, size: 16), label: Text('${l['area']}')),
+                        if (l['km'] != null) Chip(avatar: const Icon(Icons.near_me, size: 16), label: Text('${l['km']} km away')),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    const Text('Description', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 6),
+                    Text(
+                      (l['description']?.toString().trim().isNotEmpty ?? false)
+                          ? l['description'].toString()
+                          : 'No extra description provided by seller.',
+                      style: const TextStyle(color: Colors.white70, height: 1.45),
+                    ),
+                    const SizedBox(height: 20),
+                    Card(
+                      child: ListTile(
+                        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        leading: avatar(sellerId, sellerName, picture: l['picture'], r: 24),
+                        title: Row(
+                          children: [
+                            Flexible(child: Text(sellerName, style: const TextStyle(fontWeight: FontWeight.w800))),
+                            if (l['verified'] == true)
+                              const Padding(
+                                padding: EdgeInsets.only(left: 6),
+                                child: Icon(Icons.verified, color: Colors.blue, size: 18),
+                              ),
+                          ],
+                        ),
+                        subtitle: Text('${l['area'] ?? 'Lusaka'} • Tap to view shop'),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: () => open(context, ShopScreen(sellerId)),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: yellow.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: yellow.withValues(alpha: 0.2)),
+                      ),
                       child: const Row(
-                        mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.bolt, size: 16, color: charcoal),
-                          SizedBox(width: 4),
-                          Text('Boosted', style: TextStyle(color: charcoal, fontWeight: FontWeight.w800, fontSize: 12)),
+                          Icon(Icons.shield_outlined, color: yellow, size: 20),
+                          SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Inspect the item in person before paying. Never send money in advance to unverified sellers.',
+                              style: TextStyle(fontSize: 12, color: Colors.white70),
+                            ),
+                          ),
                         ],
                       ),
                     ),
-                  ),
-                if (_loadingDetails)
-                  const Positioned(
-                    top: 12,
-                    right: 14,
-                    child: SizedBox(width: 18, height: 18, child: CircularProgressIndicator(color: yellow, strokeWidth: 2)),
-                  ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(18),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        l['name']?.toString() ?? 'Item',
-                        style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      'K${l['price']}',
-                      style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800, color: yellow),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    Chip(label: Text(l['category']?.toString() ?? 'Other')),
-                    if (l['area'] != null) Chip(avatar: const Icon(Icons.place, size: 16), label: Text('${l['area']}')),
-                    if (l['km'] != null) Chip(avatar: const Icon(Icons.near_me, size: 16), label: Text('${l['km']} km away')),
-                  ],
-                ),
-                const SizedBox(height: 14),
-                const Text('Description', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 6),
-                Text(
-                  (l['description']?.toString().trim().isNotEmpty ?? false)
-                      ? l['description'].toString()
-                      : 'No extra description provided by seller.',
-                  style: const TextStyle(color: Colors.white70, height: 1.45),
-                ),
-                const SizedBox(height: 20),
-                Card(
-                  child: ListTile(
-                    contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-                    leading: avatar(sellerId, sellerName, picture: l['picture'], r: 24),
-                    title: Row(
-                      children: [
-                        Flexible(child: Text(sellerName, style: const TextStyle(fontWeight: FontWeight.w800))),
-                        if (l['verified'] == true)
-                          const Padding(
-                            padding: EdgeInsets.only(left: 6),
-                            child: Icon(Icons.verified, color: Colors.blue, size: 18),
-                          ),
-                      ],
-                    ),
-                    subtitle: Text('${l['area'] ?? 'Lusaka'} • Tap to view shop'),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () => open(context, ShopScreen(sellerId)),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: yellow.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.shield_outlined, color: yellow, size: 20),
-                      SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          'Inspect the item in person before paying. Never send money in advance to unverified sellers.',
-                          style: TextStyle(fontSize: 12, color: Colors.white70),
+                    if (!isMine) ...[
+                      const SizedBox(height: 18),
+                      FilledButton.icon(
+                        icon: const Icon(Icons.chat_bubble_outline),
+                        label: const Text('Message seller'),
+                        onPressed: () => open(
+                          context,
+                          ChatScreen(sellerId, sellerName, sharedProduct: l),
                         ),
                       ),
                     ],
-                  ),
+                  ],
                 ),
-                if (!isMine) ...[
-                  const SizedBox(height: 18),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton.icon(
-                          icon: const Icon(Icons.chat_bubble_outline),
-                          label: const Text('Message seller'),
-                          onPressed: () => open(
-                            context,
-                            ChatScreen(sellerId, sellerName, sharedProduct: l),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _placeholderSlide(int index, Map<String, dynamic> l) {
-    final labels = ['Front view', 'Detail view', 'Condition view'];
-    return Container(
-      color: softDark,
-      child: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Icon(Icons.shopping_bag_outlined, size: 64, color: yellow),
-            const SizedBox(height: 8),
-            Text(
-              '${l['name']} • ${labels[index % labels.length]}',
-              style: const TextStyle(color: Colors.white70, fontWeight: FontWeight.w600),
-            ),
-          ],
         ),
       ),
     );

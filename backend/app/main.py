@@ -13,6 +13,8 @@ from sqlalchemy.orm import Session
 from . import admin_routes, trust
 from .core import db, engine, hasher, me, notify, online, push, token, user_id
 from .models import *
+from .location import AreaUpdate, Spot, update_area, update_coordinates
+from .social import has_block_between
 
 Base.metadata.create_all(engine)
 with engine.begin() as c:
@@ -38,10 +40,6 @@ class Register(BaseModel):
     device: str = Field(min_length=8)
     lat: float | None = Field(None, ge=-90, le=90)
     lng: float | None = Field(None, ge=-180, le=180)
-
-class Spot(BaseModel):
-    lat: float = Field(ge=-90, le=90)
-    lng: float = Field(ge=-180, le=180)
 
 class Login(BaseModel):
     username: str
@@ -160,7 +158,28 @@ def shop(uid: int, u=Depends(me), s: Session = Depends(db)):
     return {**profile(o), "picture": o.picture, "verified": o.verified, "sales": trust.good_sales(s, uid),
             "rating": float(s.scalar(select(func.avg(Review.stars)).where(Review.seller_id == uid)) or 0), "listings": [item(l, o) for l in rows],
             "followers": s.scalar(select(func.count()).select_from(Follow).where(Follow.shop_id == uid)),
-            "following": bool(s.scalar(select(Follow.id).where(Follow.shop_id == uid, Follow.follower_id == u.id)))}
+            "following": bool(s.scalar(select(Follow.id).where(Follow.shop_id == uid, Follow.follower_id == u.id))),
+            "blocked": bool(s.scalar(select(Block.id).where(Block.user_id == u.id, Block.blocked_id == uid)))}
+
+@app.post("/blocks/{uid}")
+def block_user(uid: int, u=Depends(me), s: Session = Depends(db)):
+    if uid == u.id or not s.get(User, uid):
+        raise HTTPException(422, "Choose another user")
+    if not s.scalar(select(Block.id).where(Block.user_id == u.id, Block.blocked_id == uid)):
+        s.add(Block(user_id=u.id, blocked_id=uid))
+        s.commit()
+    return {"blocked": True}
+
+@app.delete("/blocks/{uid}")
+def unblock_user(uid: int, u=Depends(me), s: Session = Depends(db)):
+    s.execute(delete(Block).where(Block.user_id == u.id, Block.blocked_id == uid))
+    s.commit()
+    return {"blocked": False}
+
+@app.get("/blocks")
+def blocked_users(u=Depends(me), s: Session = Depends(db)):
+    return [{"id": uid, "username": name} for uid, name in s.execute(
+        select(User.id, User.username).join(Block, Block.blocked_id == User.id).where(Block.user_id == u.id))]
 
 @app.post("/shops/{uid}/follow")
 def follow(uid: int, bg: BackgroundTasks, u=Depends(me), s: Session = Depends(db)):
@@ -194,6 +213,8 @@ def history(other: int, u=Depends(me), s: Session = Depends(db)):
 def send(other: int, d: Text, bg: BackgroundTasks, u=Depends(me), s: Session = Depends(db)):
     if other == u.id or not s.get(User, other):
         raise HTTPException(404, "User not found")
+    if has_block_between(s, u.id, other):
+        raise HTTPException(403, "Messaging is unavailable for this conversation")
     s.add(Message(sender_id=u.id, receiver_id=other, text=d.text))
     notify(s, bg, other, f"New message from {u.username}")
     bg.add_task(push, other, {"type": "message", "from": u.id})
@@ -215,8 +236,14 @@ def get_me(u=Depends(me)):
 
 @app.post("/me/location")
 def set_location(d: Spot, u=Depends(me), s: Session = Depends(db)):
-    u.lat, u.lng = round(d.lat, 3), round(d.lng, 3)
+    update_coordinates(u, d)
     s.commit()
+
+@app.patch("/me/area")
+def set_area(d: AreaUpdate, u=Depends(me), s: Session = Depends(db)):
+    update_area(u, d.location)
+    s.commit()
+    return profile(u)
 
 @app.post("/me/photo")
 def set_photo(file: UploadFile, u=Depends(me), s: Session = Depends(db)):

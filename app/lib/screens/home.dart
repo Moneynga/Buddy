@@ -19,19 +19,20 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeState extends State<HomeScreen> {
-  List items = [];
-  List shops = [];
+  List<Map<String, dynamic>> items = [];
+  List<Map<String, dynamic>> shops = [];
   String q = '';
   String category = 'All';
-  String searchTab = 'Products'; // 'Products' | 'Shops'
+  String searchTab = 'Products';
   int pick = 0;
   int tab = 0;
   int unread = 0;
   bool loading = true;
   String? error;
-  bool usingSample = false;
   final drag = <int, Offset>{};
   WebSocketChannel? ws;
+
+  static const categories = ['All', 'Shoes', 'Phones', 'Clothes', 'Bags', 'Electronics', 'Accessories', 'Other'];
 
   @override
   void initState() {
@@ -77,9 +78,8 @@ class _HomeState extends State<HomeScreen> {
       final list = List<Map<String, dynamic>>.from(r);
       if (list.isEmpty && asked.trim().isEmpty) {
         setState(() {
-          items = SampleData.listings;
-          shops = SampleData.shops;
-          usingSample = true;
+          items = List<Map<String, dynamic>>.from(SampleData.listings);
+          shops = List<Map<String, dynamic>>.from(SampleData.shops);
           loading = false;
           pick = 0;
           drag.clear();
@@ -88,13 +88,12 @@ class _HomeState extends State<HomeScreen> {
         setState(() {
           items = list;
           shops = _deriveShops(list);
-          usingSample = false;
           loading = false;
           pick = 0;
           drag.clear();
         });
       }
-    } catch (e) {
+    } catch (_) {
       if (!mounted || asked != q) return;
       final ql = asked.trim().toLowerCase();
       final filtered = SampleData.listings
@@ -113,7 +112,6 @@ class _HomeState extends State<HomeScreen> {
       setState(() {
         items = filtered;
         shops = filteredShops;
-        usingSample = true;
         loading = false;
         pick = 0;
         drag.clear();
@@ -140,12 +138,15 @@ class _HomeState extends State<HomeScreen> {
     return map.values.toList();
   }
 
+  List<Map<String, dynamic>> get _filteredItems =>
+      items.where((i) => category == 'All' || i['category'] == category).toList();
+
   Widget search() => Padding(
         padding: const EdgeInsets.fromLTRB(14, 4, 14, 10),
         child: TextFormField(
           initialValue: q,
           decoration: InputDecoration(
-            hintText: 'Search products or shops',
+            hintText: 'Search products, categories, or shops...',
             prefixIcon: const Icon(Icons.search, color: Colors.white60),
             suffixIcon: q.isNotEmpty
                 ? IconButton(
@@ -164,77 +165,140 @@ class _HomeState extends State<HomeScreen> {
         ),
       );
 
+  Widget categoryStrip() => SizedBox(
+        height: 38,
+        child: ListView(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          children: [
+            for (final c in categories)
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: ChoiceChip(
+                  label: Text(c),
+                  selected: c == category,
+                  selectedColor: yellow,
+                  backgroundColor: softDark,
+                  side: BorderSide.none,
+                  labelStyle: TextStyle(
+                    color: c == category ? charcoal : Colors.white70,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                  ),
+                  onSelected: (_) => setState(() {
+                    category = c;
+                    pick = 0;
+                  }),
+                ),
+              ),
+          ],
+        ),
+      );
+
   Widget notifyButton() => FilledButton.icon(
         style: FilledButton.styleFrom(backgroundColor: yellow, foregroundColor: charcoal),
         icon: const Icon(Icons.notifications_active_outlined),
         onPressed: q.trim().isEmpty
             ? null
-            : () => attempt(context, () async {
+            : () async {
+                try {
                   await api('/alerts', method: 'POST', body: {'text': q});
-                  if (mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text('We’ll tell you when "$q" is posted')),
-                    );
-                  }
-                }),
+                } catch (_) {}
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('We’ll notify you as soon as "$q" is posted')),
+                  );
+                }
+              },
         label: Text(q.trim().isEmpty ? 'Type something to get notified' : 'Notify me when "$q" is posted'),
       );
 
-  Widget stage() => LayoutBuilder(builder: (context, box) {
+  Widget stage(List<Map<String, dynamic>> visible) => LayoutBuilder(builder: (context, box) {
         if (loading) return const BuddyLoadingState(message: 'Finding nearby sellers...');
         if (error != null) return BuddyErrorState(message: error!, onRetry: load);
-        if (items.isEmpty) {
+        if (visible.isEmpty) {
           return BuddyEmptyState(
             icon: Icons.search_off,
             title: 'Nothing nearby yet',
-            subtitle: 'Try another search or ask Buddy to notify you when it is posted.',
+            subtitle: 'Try another category or ask Buddy to notify you when it is posted.',
             action: notifyButton(),
           );
         }
-        final hero = items[pick % items.length];
-        final sellers = {for (final i in items.reversed) i['seller_id']: i}.values.toList().reversed.take(6).toList();
+        final hero = visible[pick % visible.length];
+        final sellers = {for (final i in visible.reversed) i['seller_id']: i}.values.toList().reversed.take(6).toList();
         const spots = [
-          Offset(.2, .14),
-          Offset(.78, .12),
-          Offset(.84, .5),
-          Offset(.76, .85),
-          Offset(.23, .86),
-          Offset(.16, .5),
+          Offset(.18, .16),
+          Offset(.80, .14),
+          Offset(.85, .50),
+          Offset(.78, .84),
+          Offset(.22, .85),
+          Offset(.15, .50),
         ];
-        final size = (box.maxWidth * .46).clamp(135.0, 200.0);
+        final size = (box.maxWidth * .44).clamp(155.0, 215.0);
         return Stack(children: [
           Positioned.fill(child: CustomPaint(painter: Rings())),
           Center(
             child: GestureDetector(
-              onTap: () => open(context, ProductScreen(Map<String, dynamic>.from(hero))),
+              onTap: () => open(context, ProductScreen(hero)),
               child: Container(
                 width: size,
                 height: size,
-                padding: const EdgeInsets.all(14),
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   color: charcoal,
-                  border: Border.all(color: Colors.white, width: 8),
-                  boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 32, offset: Offset(0, 16))],
-                  image: hero['photo'] == null
-                      ? null
-                      : DecorationImage(image: NetworkImage('$base${hero['photo']}'), fit: BoxFit.cover, opacity: .55),
+                  border: Border.all(color: Colors.white, width: 6),
+                  boxShadow: const [BoxShadow(color: Colors.black38, blurRadius: 30, offset: Offset(0, 14))],
                 ),
-                child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  if (hero['photo'] == null) const Icon(Icons.shopping_bag, color: yellow, size: 36),
-                  const SizedBox(height: 4),
-                  Text(
-                    hero['name'],
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13),
-                  ),
-                  Text(
-                    'K${hero['price']}${hero['boosted'] == true ? ' • Boosted' : ''}',
-                    style: const TextStyle(color: yellow, fontWeight: FontWeight.w800, fontSize: 13),
-                  ),
-                ]),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    ProductArtwork(
+                      name: hero['name'] ?? '',
+                      category: hero['category'],
+                      photoUrl: hero['photo'],
+                      iconSize: 40,
+                    ),
+                    Container(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            Colors.black.withValues(alpha: 0.1),
+                            Colors.black.withValues(alpha: 0.78),
+                          ],
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          if (hero['boosted'] == true)
+                            Container(
+                              margin: const EdgeInsets.only(bottom: 4),
+                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(color: yellow, borderRadius: BorderRadius.circular(12)),
+                              child: const Text('BOOSTED', style: TextStyle(color: charcoal, fontSize: 10, fontWeight: FontWeight.w800)),
+                            ),
+                          Text(
+                            hero['name'] ?? '',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13),
+                          ),
+                          Text(
+                            'K${hero['price']}',
+                            style: const TextStyle(color: yellow, fontWeight: FontWeight.w800, fontSize: 15),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -243,7 +307,7 @@ class _HomeState extends State<HomeScreen> {
         ]);
       });
 
-  Widget bubble(Map s, int k, Offset home) {
+  Widget bubble(Map<String, dynamic> s, int k, Offset home) {
     final at = home + (drag[k] ?? Offset.zero);
     return AnimatedPositioned(
       key: ValueKey(s['seller_id']),
@@ -257,26 +321,31 @@ class _HomeState extends State<HomeScreen> {
         onPanUpdate: (d) => setState(() => drag[k] = (drag[k] ?? Offset.zero) + d.delta),
         onPanEnd: (_) => setState(() => drag.remove(k)),
         child: Column(children: [
-          avatar(s['seller_id'], s['seller'], picture: s['picture']),
+          avatar(s['seller_id'], s['seller'], picture: s['picture'], r: 28),
+          const SizedBox(height: 4),
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(20)),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(20),
+              boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 6, offset: Offset(0, 2))],
+            ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Flexible(
                 child: Text(
                   '${s['seller'].toString().split(RegExp(r'[._]'))[0]} K${s['price']}',
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(color: charcoal, fontSize: 12, fontWeight: FontWeight.w700),
+                  style: const TextStyle(color: charcoal, fontSize: 11, fontWeight: FontWeight.w800),
                 ),
               ),
-              if (s['verified'] == true) const Padding(padding: EdgeInsets.only(left: 2), child: Icon(Icons.verified, size: 14, color: Colors.blue)),
+              if (s['verified'] == true) const Padding(padding: EdgeInsets.only(left: 2), child: Icon(Icons.verified, size: 13, color: Colors.blue)),
             ]),
           ),
           if (s['km'] != null)
             Container(
-              margin: const EdgeInsets.only(top: 2),
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-              decoration: BoxDecoration(color: charcoal.withValues(alpha: 0.8), borderRadius: BorderRadius.circular(10)),
+              margin: const EdgeInsets.only(top: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+              decoration: BoxDecoration(color: charcoal.withValues(alpha: 0.85), borderRadius: BorderRadius.circular(10)),
               child: Text('${s['km']} km', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w600)),
             ),
         ]),
@@ -284,167 +353,268 @@ class _HomeState extends State<HomeScreen> {
     );
   }
 
-  Widget discover() => Column(children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
-          child: Row(children: [
-            const Logo(42),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _nearbyRail(List<Map<String, dynamic>> visible) => Container(
+        width: 340,
+        margin: const EdgeInsets.only(right: 14),
+        decoration: BoxDecoration(
+          color: softDark,
+          borderRadius: BorderRadius.circular(28),
+          border: Border.all(color: Colors.white10),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+              child: Row(
                 children: [
-                  const Text('Buddy', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-                  if (usingSample)
-                    const Text('Preview mode • sample listings', style: TextStyle(fontSize: 11, color: yellow)),
+                  const Text('Nearby Deals', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                  const Spacer(),
+                  Text('${visible.length} live', style: const TextStyle(color: yellow, fontSize: 12, fontWeight: FontWeight.w700)),
                 ],
               ),
             ),
-            IconButton(
-              tooltip: 'Notifications',
-              icon: Badge(isLabelVisible: unread > 0, label: Text('$unread'), child: const Icon(Icons.notifications)),
-              onPressed: () async {
-                await Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()));
-                count();
-              },
-            ),
-            if (user != null)
-              InkWell(
-                onTap: () => setState(() => tab = 3),
-                child: avatar(user!['id'], user!['username'], picture: user!['picture'], r: 18),
+            Expanded(
+              child: ListView.separated(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                itemCount: visible.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 8),
+                itemBuilder: (_, idx) {
+                  final i = visible[idx];
+                  return InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => open(context, ProductScreen(i)),
+                    child: Container(
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: charcoal,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: Colors.white10),
+                      ),
+                      child: Row(
+                        children: [
+                          SizedBox(
+                            width: 56,
+                            height: 56,
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(12),
+                              child: ProductArtwork(name: i['name'], category: i['category'], photoUrl: i['photo'], iconSize: 24),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(i['name'], maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                                Text(
+                                  '${i['seller']} • ${i['km'] ?? '?'} km',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(color: Colors.white60, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text('K${i['price']}', style: const TextStyle(color: yellow, fontWeight: FontWeight.w800)),
+                        ],
+                      ),
+                    ),
+                  );
+                },
               ),
-          ]),
-        ),
-        search(),
-        Expanded(
-          child: Container(
-            margin: const EdgeInsets.symmetric(horizontal: 14),
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(color: yellow, borderRadius: BorderRadius.circular(34)),
-            child: stage(),
-          ),
-        ),
-        TextButton.icon(
-          onPressed: items.isEmpty ? null : () => setState(() => pick++),
-          icon: const Icon(Icons.swipe, size: 18),
-          label: const Text('Tap center item to inspect • Next item'),
-        ),
-      ]);
-
-  Widget results() {
-    final found = items.where((i) => category == 'All' || i['category'] == category).toList();
-    return Column(children: [
-      search(),
-      Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        child: Row(
-          children: [
-            ChoiceChip(
-              label: Text('Products (${found.length})'),
-              selected: searchTab == 'Products',
-              selectedColor: yellow,
-              labelStyle: TextStyle(color: searchTab == 'Products' ? charcoal : Colors.white, fontWeight: FontWeight.w700),
-              onSelected: (_) => setState(() => searchTab = 'Products'),
-            ),
-            const SizedBox(width: 8),
-            ChoiceChip(
-              label: Text('Shops (${shops.length})'),
-              selected: searchTab == 'Shops',
-              selectedColor: yellow,
-              labelStyle: TextStyle(color: searchTab == 'Shops' ? charcoal : Colors.white, fontWeight: FontWeight.w700),
-              onSelected: (_) => setState(() => searchTab = 'Shops'),
             ),
           ],
         ),
-      ),
-      if (searchTab == 'Products') ...[
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 40,
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            children: [
-              for (final c in ['All', 'Clothes', 'Shoes', 'Phones', 'Electronics', 'Bags', 'Accessories', 'Other'])
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(c),
-                    selected: c == category,
-                    selectedColor: yellow,
-                    labelStyle: TextStyle(color: c == category ? charcoal : Colors.white),
-                    onSelected: (_) => setState(() => category = c),
-                  ),
-                ),
-            ],
+      );
+
+  Widget discover() {
+    final visible = _filteredItems;
+    final wide = MediaQuery.of(context).size.width >= 900;
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 6),
+        child: Row(children: [
+          const Logo(40),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Buddy', style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                Text('Nearby verified sellers', style: TextStyle(fontSize: 11, color: Colors.white60)),
+              ],
+            ),
           ),
-        ),
-      ],
-      const SizedBox(height: 6),
+          IconButton(
+            tooltip: 'Notifications',
+            icon: Badge(isLabelVisible: unread > 0, label: Text('$unread'), child: const Icon(Icons.notifications_outlined)),
+            onPressed: () async {
+              await Navigator.push(context, MaterialPageRoute(builder: (_) => const NotificationsScreen()));
+              count();
+            },
+          ),
+          const SizedBox(width: 4),
+          if (user != null)
+            InkWell(
+              onTap: () => setState(() => tab = 3),
+              child: avatar(user!['id'], user!['username'], picture: user!['picture'], r: 17),
+            ),
+        ]),
+      ),
+      search(),
+      categoryStrip(),
+      const SizedBox(height: 10),
       Expanded(
-        child: loading
-            ? const BuddyLoadingState(message: 'Searching Buddy...')
-            : searchTab == 'Products'
-                ? found.isEmpty
-                    ? BuddyEmptyState(
-                        icon: Icons.search_off,
-                        title: 'No matching products',
-                        subtitle: 'Get an instant alert as soon as a seller posts this item.',
-                        action: notifyButton(),
-                      )
-                    : ListView.builder(
-                        itemCount: found.length,
-                        itemBuilder: (_, idx) {
-                          final i = found[idx];
-                          return ListTile(
-                            leading: avatar(i['seller_id'], i['seller'], picture: i['picture'], r: 22),
-                            title: Text('${i['name']} • K${i['price']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                            subtitle: Text([i['seller'], i['area'], if (i['km'] != null) '${i['km']} km'].join(' • ')),
-                            trailing: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                if (i['boosted'] == true) const Icon(Icons.bolt, color: yellow, size: 18),
-                                if (i['verified'] == true) const Icon(Icons.verified, color: Colors.blue, size: 18),
-                              ],
-                            ),
-                            onTap: () => open(context, ProductScreen(Map<String, dynamic>.from(i))),
-                          );
-                        },
-                      )
-                : shops.isEmpty
-                    ? BuddyEmptyState(
-                        icon: Icons.storefront_outlined,
-                        title: 'No matching shops',
-                        subtitle: 'Try searching by seller username or area.',
-                      )
-                    : ListView.builder(
-                        itemCount: shops.length,
-                        itemBuilder: (_, idx) {
-                          final s = shops[idx];
-                          return ListTile(
-                            leading: avatar(s['id'], s['username'], picture: s['picture'], r: 22),
-                            title: Row(
-                              children: [
-                                Text(s['username'], style: const TextStyle(fontWeight: FontWeight.w700)),
-                                if (s['verified'] == true)
-                                  const Padding(
-                                    padding: EdgeInsets.only(left: 6),
-                                    child: Icon(Icons.verified, color: Colors.blue, size: 16),
-                                  ),
-                              ],
-                            ),
-                            subtitle: Text([
-                              s['location'],
-                              if (s['km'] != null) '${s['km']} km',
-                              if (s['followers'] != null) '${s['followers']} followers',
-                            ].join(' • ')),
-                            trailing: const Icon(Icons.chevron_right),
-                            onTap: () => open(context, ShopScreen(s['id'])),
-                          );
-                        },
-                      ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Container(
+                margin: const EdgeInsets.symmetric(horizontal: 14),
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  gradient: const RadialGradient(
+                    colors: [Color(0xFFFFE44D), yellow, Color(0xFFF2C200)],
+                    radius: 0.9,
+                  ),
+                  borderRadius: BorderRadius.circular(32),
+                  boxShadow: const [BoxShadow(color: Colors.black26, blurRadius: 20, offset: Offset(0, 8))],
+                ),
+                child: stage(visible),
+              ),
+            ),
+            if (wide && visible.isNotEmpty) _nearbyRail(visible),
+          ],
+        ),
+      ),
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 4),
+        child: TextButton.icon(
+          onPressed: visible.isEmpty ? null : () => setState(() => pick++),
+          icon: const Icon(Icons.touch_app_outlined, size: 18),
+          label: const Text('Tap center item to inspect • Next item'),
+        ),
       ),
     ]);
+  }
+
+  Widget results() {
+    final found = _filteredItems;
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 760),
+        child: Column(children: [
+          search(),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            child: Row(
+              children: [
+                ChoiceChip(
+                  label: Text('Products (${found.length})'),
+                  selected: searchTab == 'Products',
+                  selectedColor: yellow,
+                  labelStyle: TextStyle(color: searchTab == 'Products' ? charcoal : Colors.white, fontWeight: FontWeight.w700),
+                  onSelected: (_) => setState(() => searchTab = 'Products'),
+                ),
+                const SizedBox(width: 8),
+                ChoiceChip(
+                  label: Text('Shops (${shops.length})'),
+                  selected: searchTab == 'Shops',
+                  selectedColor: yellow,
+                  labelStyle: TextStyle(color: searchTab == 'Shops' ? charcoal : Colors.white, fontWeight: FontWeight.w700),
+                  onSelected: (_) => setState(() => searchTab = 'Shops'),
+                ),
+              ],
+            ),
+          ),
+          if (searchTab == 'Products') ...[
+            const SizedBox(height: 8),
+            categoryStrip(),
+          ],
+          const SizedBox(height: 8),
+          Expanded(
+            child: loading
+                ? const BuddyLoadingState(message: 'Searching Buddy...')
+                : searchTab == 'Products'
+                    ? found.isEmpty
+                        ? BuddyEmptyState(
+                            icon: Icons.search_off,
+                            title: 'No matching products',
+                            subtitle: 'Get an instant alert as soon as a seller posts this item.',
+                            action: notifyButton(),
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.all(14),
+                            itemCount: found.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 10),
+                            itemBuilder: (_, idx) {
+                              final i = found[idx];
+                              return Card(
+                                child: ListTile(
+                                  contentPadding: const EdgeInsets.all(10),
+                                  leading: SizedBox(
+                                    width: 58,
+                                    height: 58,
+                                    child: ClipRRect(
+                                      borderRadius: BorderRadius.circular(14),
+                                      child: ProductArtwork(name: i['name'], category: i['category'], photoUrl: i['photo'], iconSize: 24),
+                                    ),
+                                  ),
+                                  title: Text('${i['name']} • K${i['price']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                                  subtitle: Text([i['seller'], i['area'], if (i['km'] != null) '${i['km']} km'].join(' • ')),
+                                  trailing: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      if (i['boosted'] == true) const Icon(Icons.bolt, color: yellow, size: 18),
+                                      if (i['verified'] == true) const Icon(Icons.verified, color: Colors.blue, size: 18),
+                                    ],
+                                  ),
+                                  onTap: () => open(context, ProductScreen(i)),
+                                ),
+                              );
+                            },
+                          )
+                    : shops.isEmpty
+                        ? const BuddyEmptyState(
+                            icon: Icons.storefront_outlined,
+                            title: 'No matching shops',
+                            subtitle: 'Try searching by seller username or area.',
+                          )
+                        : ListView.separated(
+                            padding: const EdgeInsets.all(14),
+                            itemCount: shops.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 10),
+                            itemBuilder: (_, idx) {
+                              final s = shops[idx];
+                              return Card(
+                                child: ListTile(
+                                  contentPadding: const EdgeInsets.all(12),
+                                  leading: avatar(s['id'], s['username'], picture: s['picture'], r: 22),
+                                  title: Row(
+                                    children: [
+                                      Text(s['username'], style: const TextStyle(fontWeight: FontWeight.w800)),
+                                      if (s['verified'] == true)
+                                        const Padding(
+                                          padding: EdgeInsets.only(left: 6),
+                                          child: Icon(Icons.verified, color: Colors.blue, size: 16),
+                                        ),
+                                    ],
+                                  ),
+                                  subtitle: Text([
+                                    s['location'],
+                                    if (s['km'] != null) '${s['km']} km',
+                                    if (s['followers'] != null) '${s['followers']} followers',
+                                  ].join(' • ')),
+                                  trailing: const Icon(Icons.chevron_right),
+                                  onTap: () => open(context, ShopScreen(s['id'])),
+                                ),
+                              );
+                            },
+                          ),
+          ),
+        ]),
+      ),
+    );
   }
 
   Widget nav(int i, IconData icon, String label) => Expanded(
@@ -452,7 +622,7 @@ class _HomeState extends State<HomeScreen> {
           onTap: () => setState(() => tab = i),
           child: Column(mainAxisSize: MainAxisSize.min, children: [
             Icon(icon, color: tab == i ? yellow : Colors.white60),
-            Text(label, style: TextStyle(color: tab == i ? yellow : Colors.white60, fontSize: 12)),
+            Text(label, style: TextStyle(color: tab == i ? yellow : Colors.white60, fontSize: 12, fontWeight: tab == i ? FontWeight.w700 : FontWeight.w500)),
           ]),
         ),
       );
@@ -476,15 +646,25 @@ class _HomeState extends State<HomeScreen> {
                 nav(0, Icons.home_outlined, 'Home'),
                 nav(1, Icons.search, 'Search'),
                 Expanded(
-                  child: IconButton.filled(
-                    tooltip: 'Sell',
-                    iconSize: 30,
-                    style: IconButton.styleFrom(backgroundColor: yellow, foregroundColor: charcoal),
-                    icon: const Icon(Icons.add),
-                    onPressed: () async {
-                      await Navigator.push(context, MaterialPageRoute(builder: (_) => const SellScreen()));
-                      load();
-                    },
+                  child: Center(
+                    child: SizedBox(
+                      width: 60,
+                      height: 44,
+                      child: IconButton.filled(
+                        tooltip: 'Sell',
+                        iconSize: 26,
+                        style: IconButton.styleFrom(
+                          backgroundColor: yellow,
+                          foregroundColor: charcoal,
+                          shape: const StadiumBorder(),
+                        ),
+                        icon: const Icon(Icons.add),
+                        onPressed: () async {
+                          await Navigator.push(context, MaterialPageRoute(builder: (_) => const SellScreen()));
+                          load();
+                        },
+                      ),
+                    ),
                   ),
                 ),
                 nav(2, Icons.mail_outline, 'Messages'),

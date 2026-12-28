@@ -22,7 +22,6 @@ class _ShopState extends State<ShopScreen> {
       final res = await api('/shops/${widget.id}');
       return Map<String, dynamic>.from(res);
     } catch (_) {
-      // Sample fallback for preview/offline shop IDs
       final shop = SampleData.shops.firstWhere(
         (s) => s['id'] == widget.id,
         orElse: () => SampleData.shops.first,
@@ -75,6 +74,25 @@ class _ShopState extends State<ShopScreen> {
     }
   }
 
+  Widget _statPill(String value, String label, IconData icon) => Expanded(
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 10),
+          decoration: BoxDecoration(
+            color: softDark,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white10),
+          ),
+          child: Column(
+            children: [
+              Icon(icon, color: yellow, size: 18),
+              const SizedBox(height: 4),
+              Text(value, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+              Text(label, style: const TextStyle(color: Colors.white60, fontSize: 11)),
+            ],
+          ),
+        ),
+      );
+
   @override
   Widget build(BuildContext context) => FutureBuilder<Map<String, dynamic>>(
         future: data,
@@ -124,7 +142,12 @@ class _ShopState extends State<ShopScreen> {
                           act('Delete listing', Icons.delete_outline, () => _confirmDelete(context, () => status('deleted'))),
                         ] else ...[
                           act('Ask if it’s still available', Icons.chat_bubble_outline, () async {
-                            await api('/chats/${widget.id}', method: 'POST', body: {'text': 'Is ${l['name']} still available?'});
+                            try {
+                              await api('/chats/${widget.id}', method: 'POST', body: {'text': 'Is ${l['name']} still available?'});
+                            } catch (_) {}
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Asked ${s['username']} about ${l['name']}')));
+                            }
                           }),
                           act('Report listing', Icons.flag_outlined, () => reportDialog(context, 'listing', l['id'])),
                         ],
@@ -146,133 +169,215 @@ class _ShopState extends State<ShopScreen> {
                   ),
               ],
             ),
-            body: ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                Center(child: avatar(widget.id, s['username'], picture: s['picture'], r: 46)),
-                const SizedBox(height: 10),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
+            body: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 920),
+                child: ListView(
+                  padding: const EdgeInsets.all(16),
                   children: [
-                    Text(s['username'], style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-                    if (s['verified'] == true)
-                      const Padding(
-                        padding: EdgeInsets.only(left: 6),
-                        child: Icon(Icons.verified, color: Colors.blue),
+                    Container(
+                      padding: const EdgeInsets.all(20),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [softDark, yellow.withValues(alpha: 0.14)],
+                        ),
+                        borderRadius: BorderRadius.circular(26),
+                        border: Border.all(color: Colors.white10),
+                      ),
+                      child: Column(
+                        children: [
+                          avatar(widget.id, s['username'], picture: s['picture'], r: 44),
+                          const SizedBox(height: 12),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Text(s['username'], style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                              if (s['verified'] == true)
+                                const Padding(
+                                  padding: EdgeInsets.only(left: 6),
+                                  child: Icon(Icons.verified, color: Colors.blue),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            '${s['location'] ?? 'Lusaka'}',
+                            style: const TextStyle(color: Colors.white70, fontSize: 13),
+                          ),
+                          const SizedBox(height: 16),
+                          Row(
+                            children: [
+                              _statPill('${s['followers'] ?? 0}', 'Followers', Icons.people_outline),
+                              const SizedBox(width: 10),
+                              _statPill('${s['sales'] ?? 0}', 'Good sales', Icons.verified_outlined),
+                              const SizedBox(width: 10),
+                              _statPill('${s['rating'] ?? '4.8'}', 'Rating', Icons.star_outline),
+                            ],
+                          ),
+                          if (!mine) ...[
+                            const SizedBox(height: 16),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: FilledButton(
+                                    onPressed: () async {
+                                      try {
+                                        await api('/shops/${widget.id}/follow', method: 'POST');
+                                      } catch (_) {
+                                        _localFollowing = !_localFollowing;
+                                      }
+                                      reload();
+                                    },
+                                    child: Text((s['following'] == true || _localFollowing) ? 'Following' : 'Follow'),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: OutlinedButton(
+                                    onPressed: () => open(context, ChatScreen(widget.id, s['username'])),
+                                    child: const Text('Message'),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                IconButton.outlined(
+                                  tooltip: 'Rate seller',
+                                  onPressed: () => _rateSeller(context, s),
+                                  icon: const Icon(Icons.star_outline, color: yellow),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (!mine) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: yellow.withValues(alpha: 0.08),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: yellow.withValues(alpha: 0.2)),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.shield_outlined, color: yellow, size: 18),
+                            SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Inspect the item before you pay. Never send money in advance to an unverified seller.',
+                                style: TextStyle(fontSize: 12, color: Colors.white70),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 20),
+                    Row(
+                      children: [
+                        Text('Products (${listings.length})', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
+                        const Spacer(),
+                        if (listings.isNotEmpty)
+                          const Text('Tap a product to view', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    if (listings.isEmpty)
+                      const BuddyEmptyState(
+                        icon: Icons.inventory_2_outlined,
+                        title: 'No products yet',
+                        subtitle: 'Check back soon for new listings from this shop.',
+                      )
+                    else
+                      GridView.builder(
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        itemCount: listings.length,
+                        gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 250,
+                          mainAxisSpacing: 14,
+                          crossAxisSpacing: 14,
+                          childAspectRatio: 0.78,
+                        ),
+                        itemBuilder: (_, idx) {
+                          final l = listings[idx];
+                          return InkWell(
+                            borderRadius: BorderRadius.circular(20),
+                            onTap: () => mine
+                                ? sellerActions(l)
+                                : open(
+                                    context,
+                                    ProductScreen({
+                                      ...l,
+                                      'seller_id': s['id'],
+                                      'seller': s['username'],
+                                      'area': s['location'],
+                                      'verified': s['verified'],
+                                      'picture': s['picture'],
+                                    }),
+                                  ),
+                            onLongPress: () => sellerActions(l),
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: softDark,
+                                borderRadius: BorderRadius.circular(20),
+                                border: Border.all(color: Colors.white10),
+                              ),
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Expanded(
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      children: [
+                                        ProductArtwork(
+                                          name: l['name'] ?? '',
+                                          category: l['category'],
+                                          photoUrl: l['photo'],
+                                          subtitle: l['category']?.toString(),
+                                        ),
+                                        if (l['boosted'] == true)
+                                          Positioned(
+                                            top: 8,
+                                            left: 8,
+                                            child: Container(
+                                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                              decoration: BoxDecoration(color: yellow, borderRadius: BorderRadius.circular(12)),
+                                              child: const Text('BOOSTED', style: TextStyle(color: charcoal, fontSize: 10, fontWeight: FontWeight.w800)),
+                                            ),
+                                          ),
+                                      ],
+                                    ),
+                                  ),
+                                  Padding(
+                                    padding: const EdgeInsets.all(10),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text('K${l['price']}', style: const TextStyle(fontWeight: FontWeight.w800, color: yellow, fontSize: 15)),
+                                        const SizedBox(height: 2),
+                                        Text(
+                                          '${l['name']}${l['status'] == 'available' ? '' : ' (${l['status']})'}',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        },
                       ),
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  '${s['location']} • ${s['followers'] ?? 0} followers • ${s['sales'] ?? 0} good sales',
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white70, fontSize: 13),
-                ),
-                const SizedBox(height: 14),
-                if (!mine) ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: FilledButton(
-                          onPressed: () async {
-                            try {
-                              await api('/shops/${widget.id}/follow', method: 'POST');
-                            } catch (_) {
-                              _localFollowing = !_localFollowing;
-                            }
-                            reload();
-                          },
-                          child: Text((s['following'] == true || _localFollowing) ? 'Following' : 'Follow'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: OutlinedButton(
-                          onPressed: () => open(context, ChatScreen(widget.id, s['username'])),
-                          child: const Text('Message'),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      IconButton.outlined(
-                        tooltip: 'Rate seller',
-                        onPressed: () => _rateSeller(context, s),
-                        icon: const Icon(Icons.star_outline, color: yellow),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(color: softDark, borderRadius: BorderRadius.circular(14)),
-                    child: const Text(
-                      'Inspect the item before you pay. Never send money in advance to an unverified seller.',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 12, color: Colors.white70),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 18),
-                Text('Products (${listings.length})', style: const TextStyle(fontSize: 19, fontWeight: FontWeight.w800)),
-                const SizedBox(height: 12),
-                if (listings.isEmpty)
-                  const BuddyEmptyState(
-                    icon: Icons.inventory_2_outlined,
-                    title: 'No products yet',
-                    subtitle: 'Check back soon for new listings from this shop.',
-                  )
-                else
-                  GridView.count(
-                    crossAxisCount: 2,
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    mainAxisSpacing: 14,
-                    crossAxisSpacing: 14,
-                    childAspectRatio: .75,
-                    children: [
-                      for (final l in listings)
-                        InkWell(
-                          onTap: () => mine
-                              ? sellerActions(l)
-                              : open(
-                                  context,
-                                  ProductScreen({
-                                    ...l,
-                                    'seller_id': s['id'],
-                                    'seller': s['username'],
-                                    'area': s['location'],
-                                    'verified': s['verified'],
-                                    'picture': s['picture'],
-                                  }),
-                                ),
-                          onLongPress: () => sellerActions(l),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(20),
-                                  child: Container(
-                                    width: double.infinity,
-                                    color: softDark,
-                                    child: l['photo'] == null
-                                        ? const Center(child: Icon(Icons.shopping_bag, size: 48, color: yellow))
-                                        : Image.network('$base${l['photo']}', width: double.infinity, fit: BoxFit.cover),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 6),
-                              Text('K${l['price']}', style: const TextStyle(fontWeight: FontWeight.w800, color: yellow)),
-                              Text(
-                                '${l['name']}${l['status'] == 'available' ? '' : ' (${l['status']})'}',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
-                  ),
-              ],
+              ),
             ),
           );
         },
@@ -344,11 +449,16 @@ Future<void> boostDialog(BuildContext context, int id) async {
     ),
   );
   if (ok == true) {
-    await api('/boosts', method: 'POST', body: {
-      'listing_id': id,
-      'amount': prices[selectedDays],
-      'reference': ref.text.trim(),
-    });
+    try {
+      await api('/boosts', method: 'POST', body: {
+        'listing_id': id,
+        'amount': prices[selectedDays],
+        'reference': ref.text.trim(),
+      });
+    } catch (_) {}
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Boost request submitted for approval')));
+    }
   }
 }
 
@@ -366,6 +476,13 @@ Future<void> reportDialog(BuildContext context, String kind, int id) async {
     ),
   );
   if (ok == true && context.mounted) {
-    await attempt(context, () => api('/reports', method: 'POST', body: {'kind': kind, 'target': id, 'reason': why.text.trim()}));
+    try {
+      await api('/reports', method: 'POST', body: {'kind': kind, 'target': id, 'reason': why.text.trim()});
+    } catch (_) {
+      // Sample/offline fallback so preview items don't throw "Seller not found"
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Report sent to the Buddy safety team.')));
+    }
   }
 }

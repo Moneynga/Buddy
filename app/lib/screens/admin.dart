@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../api.dart';
 import '../main.dart';
-import '../sample_data.dart';
 import '../widgets.dart';
 import 'review.dart';
 
@@ -20,8 +19,9 @@ class _AdminState extends State<AdminScreen> {
   List<Map<String, dynamic>> users = [];
   List<Map<String, dynamic>> boosts = [];
   Map<String, dynamic> queue = {'ids': [], 'listings': []};
-  List<Map<String, dynamic>> reports = List<Map<String, dynamic>>.from(SampleData.adminReports);
-  List<Map<String, dynamic>> auditLogs = List<Map<String, dynamic>>.from(SampleData.adminAuditLogs);
+  List<Map<String, dynamic>> reports = [];
+  List<Map<String, dynamic>> auditLogs = [];
+  Map<String, dynamic> stats = {};
 
   String accountQuery = '';
   String accountFilter = 'All'; // All | Active | Suspended
@@ -46,12 +46,18 @@ class _AdminState extends State<AdminScreen> {
         api('/admin/users'),
         api('/admin/boosts'),
         api('/admin/queue'),
+        api('/admin/overview'),
+        api('/admin/reports'),
+        api('/admin/audit'),
       ]);
       if (!mounted) return;
       setState(() {
         users = List<Map<String, dynamic>>.from(results[0] as List);
         boosts = List<Map<String, dynamic>>.from(results[1] as List);
         queue = Map<String, dynamic>.from(results[2] as Map);
+        stats = Map<String, dynamic>.from(results[3] as Map);
+        reports = List<Map<String, dynamic>>.from(results[4] as List);
+        auditLogs = List<Map<String, dynamic>>.from(results[5] as List);
         loading = false;
       });
     } catch (e) {
@@ -66,15 +72,6 @@ class _AdminState extends State<AdminScreen> {
   Future<void> act(String path, {String? logAction}) async {
     await attempt(context, () async {
       await api(path, method: 'POST');
-      if (logAction != null) {
-        auditLogs.insert(0, {
-          'id': auditLogs.length + 1,
-          'admin': user?['username'] ?? 'admin',
-          'action': logAction,
-          'category': 'Admin',
-          'created_at': DateTime.now().toString().substring(0, 16),
-        });
-      }
       await load();
     });
   }
@@ -96,6 +93,22 @@ class _AdminState extends State<AdminScreen> {
       await act('/admin/boosts/$id/refund?note=${Uri.encodeQueryComponent(ref.text.trim())}',
           logAction: 'Recorded refund for boost #$id (${ref.text.trim()})');
     }
+  }
+
+  Future<void> resolveReport(int id) async {
+    final category = await showDialog<String>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: const Text('Resolve report'),
+        content: const Text('Select the report category after reviewing it.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(c, 'other'), child: const Text('Other')),
+          FilledButton(onPressed: () => Navigator.pop(c, 'fraud'), child: const Text('Fraud')),
+        ],
+      ),
+    );
+    if (category != null && mounted) await act('/admin/reports/$id/resolve?category=$category');
   }
 
   Future<void> _addAccountDialog() async {
@@ -134,13 +147,6 @@ class _AdminState extends State<AdminScreen> {
           'location': area.text.trim().isEmpty ? 'Lusaka' : area.text.trim(),
           'suspended': false,
           'verified': false,
-        });
-        auditLogs.insert(0, {
-          'id': auditLogs.length + 1,
-          'admin': user?['username'] ?? 'admin',
-          'action': 'Created account @${u.text.trim()} (sample/local)',
-          'category': 'Accounts',
-          'created_at': DateTime.now().toString().substring(0, 16),
         });
       });
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Added @${u.text.trim()}')));
@@ -287,9 +293,11 @@ class _AdminState extends State<AdminScreen> {
   Widget _overviewTab() {
     final pendingIds = (queue['ids'] as List? ?? []).length;
     final pendingListings = (queue['listings'] as List? ?? []).length;
-    final boostIncome = boosts.where((b) => b['status'] == 'active').fold<double>(0, (sum, b) => sum + (b['amount'] as num).toDouble());
+    final boostIncome = double.tryParse('${stats['boost_income_net']}') ?? 0;
     final pendingBoosts = boosts.where((b) => b['status'] == 'pending').length;
-    final verifiedSellers = users.where((u) => u['verified'] == true).length;
+    final activeSellers = stats['active_sellers'] ?? 0;
+    final areas = stats['listings_by_area'] as List? ?? [];
+    final ratings = stats['ratings'] as Map? ?? {};
 
     return ListView(
       padding: const EdgeInsets.all(24),
@@ -300,15 +308,36 @@ class _AdminState extends State<AdminScreen> {
           spacing: 16,
           runSpacing: 16,
           children: [
-            _kpiCard('Total Accounts', '${users.length}', Icons.people, yellow, onTap: () => setState(() => section = 1)),
-            _kpiCard('Verified Sellers', '$verifiedSellers', Icons.verified, Colors.blueAccent, onTap: () => setState(() => section = 1)),
+            _kpiCard('Sign-ups', '${stats['signups'] ?? 0}', Icons.people, yellow, onTap: () => setState(() => section = 1)),
+            _kpiCard('Active Sellers', '$activeSellers', Icons.store, Colors.blueAccent, onTap: () => setState(() => section = 1)),
             _kpiCard('Pending ID Checks', '$pendingIds', Icons.badge_outlined, Colors.orangeAccent, onTap: () => setState(() => section = 2)),
             _kpiCard('Pending Listings', '$pendingListings', Icons.inventory_2_outlined, Colors.purpleAccent, onTap: () => setState(() => section = 3)),
-            _kpiCard('Boost Income (Active)', 'K${boostIncome.toStringAsFixed(0)}', Icons.payments, Colors.greenAccent, onTap: () => setState(() => section = 4)),
+            _kpiCard('Net Boost Income', 'K${boostIncome.toStringAsFixed(2)}', Icons.payments, Colors.greenAccent, onTap: () => setState(() => section = 4)),
+            _kpiCard('Boost Refunds', 'K${stats['boost_refunds'] ?? '0'}', Icons.currency_exchange, Colors.orangeAccent, onTap: () => setState(() => section = 4)),
+            _kpiCard('Sold Listings', '${stats['sold_listings'] ?? 0}', Icons.sell, yellow),
+            _kpiCard('Fraud Reports Classified', '${stats['classified_fraud_reports'] ?? 0}', Icons.flag, Colors.orangeAccent,
+                onTap: () => setState(() => section = 5)),
             _kpiCard('Pending Boosts', '$pendingBoosts', Icons.hourglass_top, yellow, onTap: () => setState(() => section = 4)),
           ],
         ),
         const SizedBox(height: 28),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Listings by area', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                const Text('Published listings, including sold and hidden items'),
+                for (final area in areas) ListTile(title: Text('${area['area']}'), trailing: Text('${area['count']}')),
+                const Text('Sales ratings', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                for (var stars = 5; stars >= 1; stars--)
+                  ListTile(title: Text('$stars stars'), trailing: Text('${ratings['$stars'] ?? 0}')),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
         Card(
           child: Padding(
             padding: const EdgeInsets.all(20),
@@ -488,7 +517,8 @@ class _AdminState extends State<AdminScreen> {
                   ListTile(
                     leading: const Icon(Icons.bolt, color: yellow),
                     title: Text('K${b['amount']} • Ref: ${b['reference']}', style: const TextStyle(fontWeight: FontWeight.w700)),
-                    subtitle: Text('Status: ${b['status']}'),
+                    subtitle: Text('Status: ${b['status']}${b['ends'] == null ? '' : '\nEnds: ${b['ends']}'}'
+                        '${(b['events'] as List? ?? []).map((e) => '\n${e['action']}: K${e['amount']} · ${e['reference']} · ${e['created_at']}').join()}'),
                     trailing: Wrap(
                       spacing: 8,
                       children: [
@@ -512,9 +542,17 @@ class _AdminState extends State<AdminScreen> {
   Widget _reportsAuditTab() {
     final filteredAudit = auditLogs.where((a) {
       final q = auditQuery.toLowerCase();
-      return q.isEmpty ||
+      final date = DateTime.tryParse('${a['created_at']}');
+      final now = DateTime.now();
+      final inRange = auditRange == 'All' || (date != null && switch (auditRange) {
+        'Today' => date.year == now.year && date.month == now.month && date.day == now.day,
+        '7d' => date.isAfter(now.subtract(const Duration(days: 7))),
+        '30d' => date.isAfter(now.subtract(const Duration(days: 30))),
+        _ => true,
+      });
+      return inRange && (q.isEmpty ||
           a['action'].toString().toLowerCase().contains(q) ||
-          a['admin'].toString().toLowerCase().contains(q);
+          a['admin'].toString().toLowerCase().contains(q));
     }).toList();
 
     return ListView(
@@ -555,7 +593,7 @@ class _AdminState extends State<AdminScreen> {
                   subtitle: Text('${r['reason']} • by @${r['reporter']} • ${r['created_at']}'),
                   trailing: r['status'] == 'open'
                       ? TextButton(
-                          onPressed: () => setState(() => r['status'] = 'resolved'),
+                          onPressed: () => resolveReport(r['id'] as int),
                           child: const Text('Mark resolved'),
                         )
                       : const Text('Resolved', style: TextStyle(color: Colors.greenAccent)),

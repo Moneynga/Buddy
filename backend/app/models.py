@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from sqlalchemy import ForeignKey, Numeric, func
+from sqlalchemy import ForeignKey, Numeric, UniqueConstraint, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 class Base(DeclarativeBase):
@@ -41,6 +41,12 @@ class Follow(Row, Base):
     follower_id: Mapped[int] = fk("users.id")
     shop_id: Mapped[int] = fk("users.id")
 
+class Block(Row, Base):
+    __tablename__ = "user_blocks"
+    __table_args__ = (UniqueConstraint("user_id", "blocked_id"),)
+    user_id: Mapped[int] = fk("users.id")
+    blocked_id: Mapped[int] = fk("users.id")
+
 class Message(Row, Base):
     __tablename__ = "messages"
     sender_id: Mapped[int] = fk("users.id")
@@ -70,6 +76,20 @@ class Audit(Row, Base):
     __tablename__ = "audit_log"
     admin_id: Mapped[int] = fk("users.id")
     action: Mapped[str]
+
+class BoostEvent(Row, Base):
+    __tablename__ = "boost_events"
+    boost_id: Mapped[int] = fk("boosts.id")
+    admin_id: Mapped[int] = fk("users.id")
+    action: Mapped[str]
+    amount: Mapped[Decimal] = mapped_column(Numeric(10, 2))
+    reference: Mapped[str]
+
+class ReportResolution(Row, Base):
+    __tablename__ = "report_resolutions"
+    report_id: Mapped[int] = mapped_column(ForeignKey("reports.id"), unique=True)
+    admin_id: Mapped[int] = fk("users.id")
+    category: Mapped[str]
 
 class Code(Row, Base):
     __tablename__ = "codes"
