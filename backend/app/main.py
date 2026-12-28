@@ -1,4 +1,5 @@
 import uuid
+from math import asin, cos, radians, sin, sqrt
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
@@ -6,7 +7,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, or_, select, text
+from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 from . import admin_routes, trust
@@ -17,6 +18,9 @@ Base.metadata.create_all(engine)
 with engine.begin() as c:
     for col in ("phone VARCHAR UNIQUE", "device VARCHAR", "verified BOOLEAN NOT NULL DEFAULT false"):
         c.execute(text(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {col}"))
+    for col in ("picture VARCHAR", "lat DOUBLE PRECISION", "lng DOUBLE PRECISION"):
+        c.execute(text(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {col}"))
+    c.execute(text("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS read BOOLEAN NOT NULL DEFAULT false"))
 Path("uploads").mkdir(exist_ok=True)
 app = FastAPI(title="Buddy API")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])  # restrict before launch
@@ -32,6 +36,12 @@ class Register(BaseModel):
     phone: str = Field(pattern=r"^\+260\d{9}$")
     code: str
     device: str = Field(min_length=8)
+    lat: float | None = Field(None, ge=-90, le=90)
+    lng: float | None = Field(None, ge=-180, le=180)
+
+class Spot(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
 
 class Login(BaseModel):
     username: str
@@ -51,12 +61,12 @@ class BoostIn(BaseModel):
     amount: Decimal = Field(gt=0, max_digits=10, decimal_places=2)
     reference: str = Field(min_length=4)
 
-def profile(u): return {"id": u.id, "username": u.username, "location": u.location, "is_admin": u.is_admin}
+def profile(u): return {"id": u.id, "username": u.username, "location": u.location, "is_admin": u.is_admin, "picture": u.picture}
 
 def item(l, u, boosted=False):
     return {"id": l.id, "name": l.name, "price": float(l.price), "category": l.category,
             "description": l.description, "photo": l.photo, "status": l.status,
-            "seller_id": u.id, "seller": u.username, "boosted": boosted}
+            "seller_id": u.id, "seller": u.username, "area": u.location, "picture": u.picture, "verified": u.verified, "boosted": boosted}
 
 def own(s, lid, u):
     l = s.get(Listing, lid)
@@ -69,7 +79,8 @@ def register(d: Register, s: Session = Depends(db)):
     if s.scalar(select(User.id).where(User.device == d.device, User.suspended.is_(True))):
         raise HTTPException(403, "This device can't open new accounts")
     trust.check_code(s, d.phone, d.code)
-    u = User(username=d.username.lower(), password=hasher.hash(d.password), location=d.location, phone=d.phone, device=d.device)
+    u = User(username=d.username.lower(), password=hasher.hash(d.password), location=d.location, phone=d.phone, device=d.device,
+             lat=None if d.lat is None else round(d.lat, 3), lng=None if d.lng is None else round(d.lng, 3))
     s.add(u)
     try:
         s.commit()
@@ -96,8 +107,17 @@ def search(q: str = "", u=Depends(me), s: Session = Depends(db)):
     rows = s.execute(select(Listing, User, flag).join(User, User.id == Listing.seller_id)
         .where(Listing.status == "available", User.suspended.is_(False),
                or_(Listing.name.ilike(term), Listing.category.ilike(term), User.username.ilike(term)))
-        .order_by(flag.desc(), Listing.created.desc()).limit(50))
-    return [item(*r) for r in rows]
+        .order_by(flag.desc(), Listing.created.desc()).limit(300))
+    def km(o):
+        if None in (u.lat, u.lng, o.lat, o.lng):
+            return None
+        a, b, c, d = map(radians, (u.lat, u.lng, o.lat, o.lng))
+        return round(12742 * asin(sqrt(sin((c - a) / 2) ** 2 + cos(a) * cos(c) * sin((d - b) / 2) ** 2)), 1)
+    out = [{**item(l, o, boosted), "km": km(o)} for l, o, boosted in rows]
+    mine = u.location.split(",")[0].strip().lower()
+    # nearest first (GPS, then same area), boosted wins ties
+    out.sort(key=lambda i: (i["km"] is None, round(i["km"] or 0), mine not in i["area"].lower(), not i["boosted"]))
+    return out[:50]
 
 @app.post("/listings")
 def create(d: ListingIn, u=Depends(me), s: Session = Depends(db)):
@@ -137,7 +157,7 @@ def shop(uid: int, u=Depends(me), s: Session = Depends(db)):
     if not o or o.suspended:
         raise HTTPException(404, "Shop not found")
     rows = s.scalars(select(Listing).where(Listing.seller_id == uid, Listing.status.in_(["available", "sold"] if uid != u.id else ["available", "sold", "pending", "hidden"])))
-    return {**profile(o), "verified": o.verified, "sales": trust.good_sales(s, uid),
+    return {**profile(o), "picture": o.picture, "verified": o.verified, "sales": trust.good_sales(s, uid),
             "rating": float(s.scalar(select(func.avg(Review.stars)).where(Review.seller_id == uid)) or 0), "listings": [item(l, o) for l in rows],
             "followers": s.scalar(select(func.count()).select_from(Follow).where(Follow.shop_id == uid)),
             "following": bool(s.scalar(select(Follow.id).where(Follow.shop_id == uid, Follow.follower_id == u.id)))}
@@ -182,7 +202,26 @@ def send(other: int, d: Text, bg: BackgroundTasks, u=Depends(me), s: Session = D
 @app.get("/notifications")
 def notifications(u=Depends(me), s: Session = Depends(db)):
     q = select(Notification).where(Notification.user_id == u.id).order_by(Notification.id.desc()).limit(50)
-    return [{"text": n.text} for n in s.scalars(q)]
+    return [{"text": n.text, "read": n.read} for n in s.scalars(q)]
+
+@app.post("/notifications/read")
+def mark_read(u=Depends(me), s: Session = Depends(db)):
+    s.execute(update(Notification).where(Notification.user_id == u.id).values(read=True))
+    s.commit()
+
+@app.get("/me")
+def get_me(u=Depends(me)):
+    return profile(u)
+
+@app.post("/me/location")
+def set_location(d: Spot, u=Depends(me), s: Session = Depends(db)):
+    u.lat, u.lng = round(d.lat, 3), round(d.lng, 3)
+    s.commit()
+
+@app.post("/me/photo")
+def set_photo(file: UploadFile, u=Depends(me), s: Session = Depends(db)):
+    u.picture = "/" + trust.image(file, "uploads")[0]
+    s.commit()
 
 @app.post("/alerts")
 def alert(d: Text, u=Depends(me), s: Session = Depends(db)):

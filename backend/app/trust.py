@@ -43,8 +43,8 @@ def publish(s, bg, l, u):
         notify(s, bg, f.follower_id, f"{u.username} posted {l.name}")
     hay = f"{l.name} {l.category}".lower()
     for a in s.scalars(select(Alert).where(Alert.user_id != u.id)):
-        if a.term in hay:
-            notify(s, bg, a.user_id, f"Alert match: {l.name}")
+        if all(w in hay for w in a.term.split()):
+            notify(s, bg, a.user_id, f"The item you were looking for is posted: {l.name}, by {u.username} in {u.location}")
 
 class Phone(BaseModel):
     phone: str = Field(pattern=r"^\+260\d{9}$")

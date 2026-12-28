@@ -5,7 +5,3 @@ uploads/
 private/
 build/
 .dart_tool/
-
-.env
-private/
-uploads/

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../api.dart';
 import '../main.dart';
+import '../widgets.dart';
 import 'chat.dart';
 
 class ShopScreen extends StatefulWidget {
@@ -21,59 +22,73 @@ class _ShopState extends State<ShopScreen> {
           if (!snap.hasData) return Scaffold(appBar: AppBar(), body: Center(child: Text(snap.hasError ? '${snap.error}' : 'Loading')));
           final s = snap.data;
           final mine = s['id'] == user!['id'];
+          void actions(Map l) => showModalBottomSheet(
+                context: context,
+                builder: (sheet) {
+                  Widget act(String label, Future<void> Function() f) => ListTile(title: Text(label), onTap: () {
+                        Navigator.pop(sheet);
+                        attempt(context, () async { await f(); reload(); });
+                      });
+                  Future<void> status(String v) async => await api('/listings/${l['id']}/status/$v', method: 'PATCH');
+                  return SafeArea(child: ListView(shrinkWrap: true, children: [
+                    ListTile(title: Text('${l['name']}, K${l['price']}'), subtitle: Text('${l['description']}\n${l['status']}')),
+                    if (mine) ...[
+                      act('Mark sold', () => status('sold')),
+                      act('Mark available', () => status('available')),
+                      act('Boost', () => boostDialog(context, l['id'])),
+                      act('Delete', () => status('deleted')),
+                    ] else ...[
+                      act('Ask if it’s still available', () async => await api('/chats/${widget.id}', method: 'POST', body: {'text': 'Is ${l['name']} still available?'})),
+                      act('Report listing', () => reportDialog(context, 'listing', l['id'])),
+                      if (l['status'] == 'sold')
+                        for (var n = 5; n > 0; n--) act('Rate $n of 5', () async => await api('/listings/${l['id']}/review', method: 'POST', body: {'stars': n})),
+                    ],
+                  ]));
+                },
+              );
           return Scaffold(
-            appBar: AppBar(title: Text(s['username'])),
-            body: ListView(children: [
-              ListTile(title: Text(s['location']), subtitle: Text('${s['followers']} followers, ${s['sales']} good sales'
-                  '${s['rating'] > 0 ? ', rated ${s['rating'].toStringAsFixed(1)}' : ''}'),
-                  trailing: s['verified'] ? const Chip(avatar: Icon(Icons.verified), label: Text('Verified')) : null),
-              if (!mine) const Padding(padding: EdgeInsets.all(12),
-                  child: Text('Inspect the item before you pay. Never send money in advance to an unverified seller.')),
-              if (!mine) TextButton(onPressed: () => reportDialog(context, 'user', widget.id), child: const Text('Report seller')),
-              if (!mine)
-                OverflowBar(children: [
+            appBar: AppBar(title: const Text('Shop')),
+            body: ListView(padding: const EdgeInsets.all(14), children: [
+              Center(child: avatar(widget.id, s['username'], picture: s['picture'], r: 48)),
+              Row(mainAxisAlignment: MainAxisAlignment.center, children: [
+                Text(s['username'], style: const TextStyle(fontSize: 26, fontWeight: FontWeight.w800)),
+                if (s['verified']) const Padding(padding: EdgeInsets.only(left: 6), child: Icon(Icons.verified, color: Colors.blue)),
+              ]),
+              Text('${s['location']}. ${s['followers']} followers, ${s['sales']} good sales', textAlign: TextAlign.center),
+              const SizedBox(height: 10),
+              if (!mine) ...[
+                Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   FilledButton(
                     onPressed: () => attempt(context, () async { await api('/shops/${widget.id}/follow', method: 'POST'); reload(); }),
                     child: Text(s['following'] ? 'Following' : 'Follow'),
                   ),
-                  TextButton(onPressed: () => open(context, ChatScreen(widget.id, s['username'])), child: const Text('Message seller')),
+                  const SizedBox(width: 12),
+                  FilledButton(
+                    style: FilledButton.styleFrom(backgroundColor: charcoal, foregroundColor: Colors.white),
+                    onPressed: () => open(context, ChatScreen(widget.id, s['username'])),
+                    child: const Text('Message seller'),
+                  ),
                 ]),
-              for (final l in s['listings'])
-                ListTile(
-                  leading: l['photo'] == null ? const Icon(Icons.shopping_bag) : Image.network('$base${l['photo']}', width: 56, fit: BoxFit.cover),
-                  title: Text(l['name']),
-                  subtitle: Text('K${l['price']}  ${l['status']}'),
-                  trailing: mine
-                      ? PopupMenuButton<String>(
-                          onSelected: (v) => attempt(context, () async {
-                            if (v == 'boost') {
-                              await boostDialog(context, l['id']);
-                            } else {
-                              await api('/listings/${l['id']}/status/$v', method: 'PATCH');
-                              reload();
-                            }
-                          }),
-                          itemBuilder: (_) => const [
-                            PopupMenuItem(value: 'sold', child: Text('Mark sold')),
-                            PopupMenuItem(value: 'available', child: Text('Mark available')),
-                            PopupMenuItem(value: 'boost', child: Text('Boost')),
-                            PopupMenuItem(value: 'deleted', child: Text('Delete')),
-                          ],
-                        )
-                      : PopupMenuButton<String>(
-                          onSelected: (v) => v == 'report'
-                              ? reportDialog(context, 'listing', l['id'])
-                              : attempt(context, () async {
-                                  await api('/listings/${l['id']}/review', method: 'POST', body: {'stars': int.parse(v)});
-                                  reload();
-                                }),
-                          itemBuilder: (_) => [
-                            const PopupMenuItem(value: 'report', child: Text('Report listing')),
-                            if (l['status'] == 'sold')
-                              for (var n = 5; n > 0; n--) PopupMenuItem(value: '$n', child: Text('Rate $n of 5')),
-                          ],
-                        ),
-                ),
+                const Padding(padding: EdgeInsets.all(10), child: Text('Inspect the item before you pay. Never send money in advance to an unverified seller.', textAlign: TextAlign.center)),
+                TextButton(onPressed: () => reportDialog(context, 'user', widget.id), child: const Text('Report seller')),
+              ],
+              const Text('All products', style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
+              GridView.count(crossAxisCount: 2, shrinkWrap: true, physics: const NeverScrollableScrollPhysics(), mainAxisSpacing: 14, crossAxisSpacing: 14, childAspectRatio: .75, children: [
+                for (final l in s['listings'])
+                  InkWell(
+                    onTap: () => actions(l),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Expanded(child: ClipRRect(
+                        borderRadius: BorderRadius.circular(22),
+                        child: l['photo'] == null
+                            ? const Center(child: Icon(Icons.shopping_bag, size: 56))
+                            : Image.network('$base${l['photo']}', width: double.infinity, fit: BoxFit.cover),
+                      )),
+                      Text('K${l['price']}', style: const TextStyle(fontWeight: FontWeight.w800)),
+                      Text('${l['name']}${l['status'] == 'available' ? '' : ' (${l['status']})'}', maxLines: 1, overflow: TextOverflow.ellipsis),
+                    ]),
+                  ),
+              ]),
             ]),
           );
         },

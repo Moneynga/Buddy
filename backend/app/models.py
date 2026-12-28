@@ -22,6 +22,9 @@ class User(Row, Base):
     phone: Mapped[str | None] = mapped_column(unique=True)
     device: Mapped[str | None]
     verified: Mapped[bool] = mapped_column(default=False)
+    picture: Mapped[str | None]
+    lat: Mapped[float | None]
+    lng: Mapped[float | None]
 
 class Listing(Row, Base):
     __tablename__ = "listings"
@@ -48,6 +51,7 @@ class Notification(Row, Base):
     __tablename__ = "notifications"
     user_id: Mapped[int] = fk("users.id")
     text: Mapped[str]
+    read: Mapped[bool] = mapped_column(default=False)
 
 class Alert(Row, Base):
     __tablename__ = "alerts"
