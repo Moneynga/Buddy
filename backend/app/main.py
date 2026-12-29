@@ -10,8 +10,8 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, or_, select, text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
-from . import admin_routes, trust
-from .core import db, engine, hasher, me, notify, online, push, token, user_id
+from . import admin_routes, trust, v1_admin, v1_seller
+from .core import db, engine, hasher, me, notify, online, push, settings, token, user_id
 from .models import *
 from .location import AreaUpdate, Spot, update_area, update_coordinates
 from .social import has_block_between
@@ -23,13 +23,25 @@ with engine.begin() as c:
     for col in ("picture VARCHAR", "lat DOUBLE PRECISION", "lng DOUBLE PRECISION"):
         c.execute(text(f"ALTER TABLE users ADD COLUMN IF NOT EXISTS {col}"))
     c.execute(text("ALTER TABLE notifications ADD COLUMN IF NOT EXISTS read BOOLEAN NOT NULL DEFAULT false"))
+    for tbl in ("audit_log", "boost_events", "report_resolutions"):
+        c.execute(text(f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS staff_id INTEGER REFERENCES staff_accounts(id)"))
+        c.execute(text(f"ALTER TABLE {tbl} ALTER COLUMN admin_id DROP NOT NULL"))
 Path("uploads").mkdir(exist_ok=True)
 app = FastAPI(title="Buddy API")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])  # restrict before launch
+origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.mount("/uploads", StaticFiles(directory="uploads"))
 app.include_router(admin_routes.router)
 app.include_router(trust.router)
 app.include_router(trust.mod)
+app.include_router(v1_admin.router)
+app.include_router(v1_seller.router)
 
 class Register(BaseModel):
     username: str = Field(min_length=3, max_length=20, pattern=r"^[\w.]+$")

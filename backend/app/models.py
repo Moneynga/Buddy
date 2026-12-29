@@ -26,6 +26,16 @@ class User(Row, Base):
     lat: Mapped[float | None]
     lng: Mapped[float | None]
 
+class StaffAccount(Row, Base):
+    __tablename__ = "staff_accounts"
+    username: Mapped[str] = mapped_column(unique=True)
+    email: Mapped[str | None] = mapped_column(unique=True)
+    password: Mapped[str]
+    role: Mapped[str] = mapped_column(default="moderator")
+    active: Mapped[bool] = mapped_column(default=True)
+    two_fa_code: Mapped[str | None]
+    two_fa_expires: Mapped[datetime | None]
+
 class Listing(Row, Base):
     __tablename__ = "listings"
     seller_id: Mapped[int] = fk("users.id")
@@ -74,13 +84,15 @@ class Boost(Row, Base):
 
 class Audit(Row, Base):
     __tablename__ = "audit_log"
-    admin_id: Mapped[int] = fk("users.id")
+    admin_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True, nullable=True)
+    staff_id: Mapped[int | None] = mapped_column(ForeignKey("staff_accounts.id"), index=True, nullable=True)
     action: Mapped[str]
 
 class BoostEvent(Row, Base):
     __tablename__ = "boost_events"
     boost_id: Mapped[int] = fk("boosts.id")
-    admin_id: Mapped[int] = fk("users.id")
+    admin_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True, nullable=True)
+    staff_id: Mapped[int | None] = mapped_column(ForeignKey("staff_accounts.id"), index=True, nullable=True)
     action: Mapped[str]
     amount: Mapped[Decimal] = mapped_column(Numeric(10, 2))
     reference: Mapped[str]
@@ -88,7 +100,8 @@ class BoostEvent(Row, Base):
 class ReportResolution(Row, Base):
     __tablename__ = "report_resolutions"
     report_id: Mapped[int] = mapped_column(ForeignKey("reports.id"), unique=True)
-    admin_id: Mapped[int] = fk("users.id")
+    admin_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), index=True, nullable=True)
+    staff_id: Mapped[int | None] = mapped_column(ForeignKey("staff_accounts.id"), index=True, nullable=True)
     category: Mapped[str]
 
 class Code(Row, Base):

@@ -1,6 +1,6 @@
 from sqlalchemy import func, select
 
-from .models import Audit, Boost, BoostEvent, Flag, Listing, ReportResolution, Review, User
+from .models import Audit, Boost, BoostEvent, Flag, Listing, ReportResolution, Review, StaffAccount, User
 
 
 def overview(session):
@@ -45,10 +45,14 @@ def report_rows(session):
 
 
 def audit_rows(session):
-    rows = session.execute(select(Audit, User.username).join(User, User.id == Audit.admin_id)
-                           .order_by(Audit.id.desc()))
-    return [{"id": a.id, "admin": name, "action": a.action, "category": "Admin",
-             "created_at": a.created.isoformat()} for a, name in rows]
+    rows = session.execute(
+        select(Audit, User.username, StaffAccount.username)
+        .outerjoin(User, User.id == Audit.admin_id)
+        .outerjoin(StaffAccount, StaffAccount.id == Audit.staff_id)
+        .order_by(Audit.id.desc())
+    )
+    return [{"id": a.id, "admin": staff_name or user_name or "staff", "action": a.action, "category": "Admin",
+             "created_at": a.created.isoformat()} for a, user_name, staff_name in rows]
 
 
 def boost_events(session, boost_id):

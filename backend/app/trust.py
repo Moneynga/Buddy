@@ -2,26 +2,33 @@ import hashlib, secrets, uuid
 from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
-from .core import admin, db, me, notify
+from .core import admin, db, me, notify, settings
+from .crypto import decrypt_bytes, encrypt_bytes
 from .models import *
 
 router = APIRouter()
 TRUSTED, LIMIT = 3, 5  # good sales needed, listing limit until then
 
-def image(file: UploadFile, folder: str):
+def image(file: UploadFile, folder: str, encrypt: bool = False):
     data = file.file.read(5_000_001)
     ext = "jpg" if data[:3] == b"\xff\xd8\xff" else "png" if data[:4] == b"\x89PNG" else None
     if not ext or len(data) > 5_000_000:
         raise HTTPException(422, "Use a JPG or PNG under 5 MB")
     Path(folder).mkdir(exist_ok=True)
     path = f"{folder}/{uuid.uuid4().hex}.{ext}"
-    Path(path).write_bytes(data)
+    Path(path).write_bytes(encrypt_bytes(data, settings.jwt_secret) if encrypt else data)
     return path, hashlib.sha256(data).hexdigest()
+
+def read_private_image(path: str) -> Response:
+    raw = Path(path).read_bytes()
+    plain = decrypt_bytes(raw, settings.jwt_secret)
+    media = "image/png" if path.lower().endswith(".png") else "image/jpeg"
+    return Response(content=plain, media_type=media)
 
 def good_sales(s, uid):
     return s.scalar(select(func.count()).select_from(Review).where(Review.seller_id == uid, Review.stars >= 4))
@@ -88,7 +95,7 @@ def submit(lid: int, bg: BackgroundTasks, u=Depends(me), s: Session = Depends(db
 def verify_me(selfie: UploadFile, nrc: UploadFile, u=Depends(me), s: Session = Depends(db)):
     if u.verified or s.scalar(select(Verification.id).where(Verification.user_id == u.id, Verification.status == "pending")):
         raise HTTPException(409, "Already verified or waiting for review")
-    s.add(Verification(user_id=u.id, selfie=image(selfie, "private")[0], nrc=image(nrc, "private")[0]))
+    s.add(Verification(user_id=u.id, selfie=image(selfie, "private", encrypt=True)[0], nrc=image(nrc, "private", encrypt=True)[0]))
     s.commit()
 
 class Report(BaseModel):
@@ -140,11 +147,13 @@ def queue(s: Session = Depends(db)):
     return {"listings": listings, "ids": ids}
 
 @mod.get("/verification/{vid}/{which}")
-def id_photo(vid: int, which: str, s: Session = Depends(db)):
+def id_photo(vid: int, which: str, a=Depends(admin), s: Session = Depends(db)):
     v = s.get(Verification, vid)
     if not v or which not in ("selfie", "nrc"):
         raise HTTPException(404, "Not found")
-    return FileResponse(getattr(v, which))
+    s.add(Audit(admin_id=a.id, action=f"viewed verification {vid} {which}"))
+    s.commit()
+    return read_private_image(getattr(v, which))
 
 @mod.post("/verification/{vid}/{action}")
 def decide_id(vid: int, action: str, bg: BackgroundTasks, a=Depends(admin), s: Session = Depends(db)):
