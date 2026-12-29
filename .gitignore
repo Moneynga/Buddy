@@ -5,3 +5,5 @@ uploads/
 private/
 build/
 .dart_tool/
+node_modules/
+dist/
